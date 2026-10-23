@@ -218,7 +218,8 @@ async function phaseSyncedSettle(
      */
     const startNewPhase = async () => {
       const pendingJobList = [...pendingJobs.values()];
-      const [jobsToWake, jobsToQueue] = splitListAt(pendingJobList, concurrency || 1);
+      // eslint-disable-next-line prefer-const
+      let [jobsToWake, jobsToQueue] = splitListAt(pendingJobList, concurrency || 1);
 
       queuedJobs = new Set(jobsToQueue);
       phasePendingJobs = new Set(pendingJobs);
@@ -226,12 +227,34 @@ async function phaseSyncedSettle(
       if (jobsToWake.length > 0) {
         // Only handle beforePhaseHooks when there are jobs to wake - otherwise the phaseSyncer
         // will be terminated
-        await applyHooks(
-          "ps",
-          beforePhaseHooks || [],
-          (f) => f(sriRequestMap, jobMap, pendingJobs),
-          getParentSriRequestFromRequestMap(sriRequestMap),
-        );
+        try {
+          await applyHooks(
+            "ps",
+            beforePhaseHooks || [],
+            (f) => f(sriRequestMap, jobMap, pendingJobs),
+            getParentSriRequestFromRequestMap(sriRequestMap),
+          );
+        } catch (err) {
+          // None of the jobs of this phase has been woken up yet, so every job that does not get
+          // the error has to be woken up below, otherwise it would wait forever (and keep its
+          // database connection).
+          const failedJob = err.sriRequestID
+            ? sriRequestIDToPhaseSyncerMap.get(err.sriRequestID)
+            : undefined;
+          if (failedJob === undefined || !pendingJobs.has(failedJob.id)) {
+            // the error can not be linked to a single job -> the whole phase fails
+            pendingJobs.forEach((id) => jobMap.get(id)?.jobEmitter.queue("sriError", err));
+            return;
+          }
+          failedJob.jobEmitter.queue("sriError", err);
+          if (getParentSriRequestFromRequestMap(sriRequestMap).readOnly !== true) {
+            // the other jobs will be cancelled when the failed job reports its failure
+            return;
+          }
+          // in a read-only batch the other jobs just continue
+          jobsToWake = jobsToWake.filter((id) => id !== failedJob.id);
+          queuedJobs.delete(failedJob.id);
+        }
       }
 
       jobsToWake.forEach((id) => {

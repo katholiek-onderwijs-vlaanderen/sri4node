@@ -826,6 +826,31 @@ module.exports = function (httpClient: THttpClient) {
       assert.strictEqual(response.body[3].body.errors[0].code, "foo");
     });
 
+    it("read-only batch: an error in the global beforePhase for one request should not block the other requests", async () => {
+      const batch = [
+        { href: "/cities/52074", verb: "GET" },
+        { href: "/cities/100002", verb: "GET" }, // key 100002 is configured to throw an error 'foo'
+        { href: "/cities/38002", verb: "GET" },
+      ];
+
+      let timer: NodeJS.Timeout | undefined;
+      const timeout = new Promise<never>((_resolve, reject) => {
+        timer = setTimeout(() => reject(new Error("the batch is hanging")), 10_000);
+      });
+      try {
+        const response = await Promise.race([
+          httpClient.put({ path: "/cities/batch", body: batch, auth: "sabine" }),
+          timeout,
+        ]);
+        assert.equal(response.body[0].status, 200);
+        assert.equal(response.body[1].status, 400);
+        assert.strictEqual(response.body[1].body.errors[0].code, "foo");
+        assert.equal(response.body[2].status, 200);
+      } finally {
+        clearTimeout(timer);
+      }
+    });
+
     it("batch: check if phasesyncing is correctly aligned for all different kinds of requests", async () => {
       const body1 = generateRandomCity();
       // create a batch array

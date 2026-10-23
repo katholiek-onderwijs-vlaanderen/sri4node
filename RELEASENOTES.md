@@ -27,6 +27,7 @@ cfr. [keepachangelog.com](https://keepachangelog.com/en/1.1.0/)
 - relationsFilter: pass the values of `fromTypes` and `toTypes` as sql parameters instead of pasting them into the sql (sql injection)
 - PATCH: when a patch could not be applied, the error returned to the client contained the complete stored resource (before any security check was done), now only the name, index and operation of the failing patch are returned
 - the database password (as property or inside the connection string) is masked when the database connection object is logged at startup
+- batch: when a global beforePhase hook failed (for example a security plugin refusing one item of a read-only batch), the other items were never woken up again, so the request was hanging forever and kept its database connection (a few of those requests could exhaust the connection pool)
 
 ## version 2.3.45 (12-10-2026)
 

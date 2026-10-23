@@ -1405,16 +1405,30 @@ async function phaseSyncedSettle(jobList, { concurrency, beforePhaseHooks } = {}
   try {
     const startNewPhase = async () => {
       const pendingJobList = [...pendingJobs.values()];
-      const [jobsToWake, jobsToQueue] = splitListAt(pendingJobList, concurrency || 1);
+      let [jobsToWake, jobsToQueue] = splitListAt(pendingJobList, concurrency || 1);
       queuedJobs = new Set(jobsToQueue);
       phasePendingJobs = new Set(pendingJobs);
       if (jobsToWake.length > 0) {
-        await applyHooks(
-          "ps",
-          beforePhaseHooks || [],
-          (f) => f(sriRequestMap, jobMap, pendingJobs),
-          getParentSriRequestFromRequestMap(sriRequestMap)
-        );
+        try {
+          await applyHooks(
+            "ps",
+            beforePhaseHooks || [],
+            (f) => f(sriRequestMap, jobMap, pendingJobs),
+            getParentSriRequestFromRequestMap(sriRequestMap)
+          );
+        } catch (err) {
+          const failedJob = err.sriRequestID ? sriRequestIDToPhaseSyncerMap.get(err.sriRequestID) : void 0;
+          if (failedJob === void 0 || !pendingJobs.has(failedJob.id)) {
+            pendingJobs.forEach((id) => jobMap.get(id)?.jobEmitter.queue("sriError", err));
+            return;
+          }
+          failedJob.jobEmitter.queue("sriError", err);
+          if (getParentSriRequestFromRequestMap(sriRequestMap).readOnly !== true) {
+            return;
+          }
+          jobsToWake = jobsToWake.filter((id) => id !== failedJob.id);
+          queuedJobs.delete(failedJob.id);
+        }
       }
       jobsToWake.forEach((id) => {
         const job = jobMap.get(id);

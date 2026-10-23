@@ -30,6 +30,13 @@ module.exports = function (sri4node: typeof Sri4Node) {
         }
       },
     ],
+    beforeRead: [
+      (_tx, sriRequest) => {
+        if (sriRequest.params?.key === "100002") {
+          sriRequest.generateError = true;
+        }
+      },
+    ],
   };
   return r;
 };
