@@ -142,6 +142,8 @@ function config(
     // send keep alive characters every 3 seconds, so we can more quickly test
     // if this mechanism works
     streamingKeepAliveTimeoutMillis: 3_000,
+
+    logRoutesSecret: "a-secret-for-the-logging-routes",
   };
 
   configCache = config;

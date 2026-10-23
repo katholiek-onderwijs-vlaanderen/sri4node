@@ -640,7 +640,8 @@ function handleRequestDebugLog(status: number) {
     global.sri4node_configuration.logdebug.statuses &&
     global.sri4node_configuration.logdebug.statuses.has(status)
   ) {
-    logBuffer[reqId].forEach((e) => {
+    // the buffer can be missing (for example when statuses got enabled during the request)
+    logBuffer[reqId]?.forEach((e) => {
       if (global.sri4node_configuration.logdebug.json) {
         originalConsole.log(e);
       } else {

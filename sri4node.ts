@@ -22,6 +22,7 @@ import EventEmitter from "events";
 import pEvent from "p-event";
 import httpContext from "express-http-context";
 import shortid from "shortid";
+import { createHash, timingSafeEqual } from "crypto";
 
 import {
   debug,
@@ -1106,12 +1107,29 @@ async function configure(app: Application, sriConfig: TSriConfig): Promise<TSriS
 
     app.get("/docs/static/:file", returnFileFromDocsStatic);
 
+    // the logging routes are not protected by any security plugin, so they can only be used
+    // with the secret from the configuration
+    const checkLogRoutesSecret = (req: Request, resp: Response, next: () => void) => {
+      const secret = resolvedSriConfig.logRoutesSecret;
+      const sentSecret = req.get("x-sri4node-log-secret");
+      // compare hashes, so timingSafeEqual gets buffers of the same length
+      const hash = (x: string) => createHash("sha256").update(x).digest();
+      if (secret && sentSecret && timingSafeEqual(hash(secret), hash(sentSecret))) {
+        next();
+      } else {
+        resp.status(403).send([{ code: "forbidden", msg: "Forbidden" }]);
+      }
+    };
+
     app.put(
       "/log",
+      checkLogRoutesSecret,
       middlewareErrorWrapper((req, resp) => {
         const err = req.body;
         console.log("Client side error :");
-        err.stack.split("\n").forEach((line) => console.log(line));
+        if (typeof err?.stack === "string") {
+          err.stack.split("\n").forEach((line) => console.log(line));
+        }
         resp.end();
       }),
     );
@@ -1119,7 +1137,11 @@ async function configure(app: Application, sriConfig: TSriConfig): Promise<TSriS
     app.get("/docs", middlewareErrorWrapper(getDocs));
     app.get("/resources", middlewareErrorWrapper(getResourcesOverview));
 
-    app.post("/setlogdebug", (req, resp, _next) => {
+    app.post("/setlogdebug", checkLogRoutesSecret, (req, resp, _next) => {
+      if (!req.is("application/json")) {
+        resp.status(415).send([{ code: "content.type.must.be.json" }]);
+        return;
+      }
       resolvedSriConfig.logdebug = createDebugLogConfigObject(req.body);
       resp.send("OK");
     });

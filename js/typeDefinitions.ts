@@ -903,6 +903,16 @@ export type TSriConfig = {
    * (this can help to differentiate between different api's while searching thourgh logs)
    */
   id?: string;
+
+  /**
+   * Secret that has to be sent in the 'x-sri4node-log-secret' header in order to use the logging
+   * routes (POST /setlogdebug to change the logdebug configuration and PUT /log to log a client
+   * side error). These routes are not handled by the regular sri4node request handling, so no
+   * security plugin protects them.
+   *
+   * DEFAULT: undefined, which means that these routes always return 403 Forbidden
+   */
+  logRoutesSecret?: string;
 };
 
 /** Make the specified keys K of T required (and non-undefined). */
