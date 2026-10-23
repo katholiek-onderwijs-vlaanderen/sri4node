@@ -12,8 +12,20 @@ type TRequestContext = {
 /**
  * Node's built-in AsyncLocalStorage replaces express-http-context (cls-hooked), which uses
  * async_hooks to track every promise and was a lot slower (sri4node creates a lot of promises).
+ *
+ * The storage is kept on globalThis so all module instances share it, even if this module is loaded
+ * multiple times (the CommonJS and the ESM bundle each contain their own copy of this module, so
+ * otherwise a plugin using the other bundle would not see the context of the request).
  */
-const requestContextStorage = new AsyncLocalStorage<TRequestContext>();
+const STORAGE_KEY = Symbol.for("sri4node.requestContextStorage");
+
+const g = globalThis as any;
+
+if (!g[STORAGE_KEY]) {
+  g[STORAGE_KEY] = new AsyncLocalStorage<TRequestContext>();
+}
+
+const requestContextStorage: AsyncLocalStorage<TRequestContext> = g[STORAGE_KEY];
 
 /**
  * Run the emit of an event emitter (like the express request and response) in the given context,

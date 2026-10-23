@@ -314,7 +314,12 @@ var import_peggy2 = __toESM(require("peggy"));
 
 // js/requestContext.ts
 var import_async_hooks = require("async_hooks");
-var requestContextStorage = new import_async_hooks.AsyncLocalStorage();
+var STORAGE_KEY = /* @__PURE__ */ Symbol.for("sri4node.requestContextStorage");
+var g = globalThis;
+if (!g[STORAGE_KEY]) {
+  g[STORAGE_KEY] = new import_async_hooks.AsyncLocalStorage();
+}
+var requestContextStorage = g[STORAGE_KEY];
 function bindEmitterToContext(emitter, context2) {
   const originalEmit = emitter.emit;
   emitter.emit = function(...args) {
@@ -420,9 +425,9 @@ function init(reporter) {
 // js/consoleProxy.ts
 var ORIGINAL_KEY = /* @__PURE__ */ Symbol.for("sri4node.originalConsole");
 var PROXIED_KEY = /* @__PURE__ */ Symbol.for("sri4node.consoleProxied");
-var g = globalThis;
-if (!g[ORIGINAL_KEY]) {
-  g[ORIGINAL_KEY] = {
+var g2 = globalThis;
+if (!g2[ORIGINAL_KEY]) {
+  g2[ORIGINAL_KEY] = {
     log: console.log.bind(console),
     error: console.error.bind(console),
     warn: console.warn.bind(console),
@@ -430,15 +435,15 @@ if (!g[ORIGINAL_KEY]) {
     debug: console.debug.bind(console)
   };
 }
-var originalConsole = g[ORIGINAL_KEY];
+var originalConsole = g2[ORIGINAL_KEY];
 function getTimestamp() {
   return (/* @__PURE__ */ new Date()).toISOString();
 }
 function initializeConsoleProxy() {
-  if (g[PROXIED_KEY]) {
+  if (g2[PROXIED_KEY]) {
     return;
   }
-  g[PROXIED_KEY] = true;
+  g2[PROXIED_KEY] = true;
   Object.keys(originalConsole).forEach((method) => {
     console[method] = (...args) => originalConsole[method](getTimestamp(), ...args);
   });
