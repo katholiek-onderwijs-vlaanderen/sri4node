@@ -18,11 +18,14 @@ cfr. [keepachangelog.com](https://keepachangelog.com/en/1.1.0/)
 ### Changed
 
 - schema validation failures no longer log the complete document and json schema, unless the `trace` log channel is enabled (the document can contain personal data)
+- the request id (for logging) is kept in node's built-in AsyncLocalStorage instead of express-http-context (cls-hooked), which made every promise a lot more expensive (about 2x faster for big batches)
 - `POST /setlogdebug` and `PUT /log` return 403 Forbidden unless `logRoutesSecret` is configured and sent in the `x-sri4node-log-secret` header, and `POST /setlogdebug` only accepts a json body
 
 ### Deprecated
 
 ### Removed
+
+- dependency `express-http-context` (and with it cls-hooked); `@types/express` is now a regular dependency, because it was only installed for users of sri4node through express-http-context, while the sri4node types use it
 
 ### Fixed
 

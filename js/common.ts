@@ -37,7 +37,7 @@ import EventEmitter from "events";
 import pEvent from "p-event";
 import path from "path";
 import peggy from "peggy";
-import httpContext from "express-http-context";
+import { getReqId } from "./requestContext";
 import * as emt from "./express-middleware-timer";
 import { JSONSchema4 } from "json-schema";
 import { IClient } from "pg-promise/typescript/pg-subset";
@@ -70,7 +70,7 @@ const isLogChannelEnabled = (channel: TDebugChannel | "all"): boolean => {
   );
 };
 
-function logToJson(level: string, channel: string, reqId: string, message: unknown) {
+function logToJson(level: string, channel: string, reqId: string | undefined, message: unknown) {
   const span = trace.getSpan(context.active());
   const spanCtx = span?.spanContext();
 
@@ -101,7 +101,7 @@ function logToJson(level: string, channel: string, reqId: string, message: unkno
  */
 const debugAnyChannelAllowed: TDebugLogFunction = (channel, output) => {
   if (isLogChannelEnabled(channel)) {
-    const reqId: string = httpContext.get("reqId");
+    const reqId = getReqId();
 
     let logLine;
     if (global.sri4node_configuration?.logdebug.json) {
@@ -150,7 +150,7 @@ const debug = (channel: TDebugChannel, output: (() => string) | string) => {
 };
 
 const error: TErrorLogFunction = function (...args) {
-  const reqId = httpContext.get("reqId");
+  const reqId = getReqId();
   if (reqId) {
     console.error(`[reqId:${reqId}]`, ...args);
   } else {
@@ -635,7 +635,11 @@ function createDebugLogConfigObject(logdebug: TLogDebug | boolean): TResolvedLog
 }
 
 function handleRequestDebugLog(status: number) {
-  const reqId = httpContext.get("reqId");
+  const reqId = getReqId();
+  if (reqId === undefined) {
+    // nothing is buffered outside of a request
+    return;
+  }
   if (
     global.sri4node_configuration.logdebug.statuses &&
     global.sri4node_configuration.logdebug.statuses.has(status)

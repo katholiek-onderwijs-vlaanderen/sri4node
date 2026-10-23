@@ -1,7 +1,10 @@
 import assert from "assert";
+import fs from "fs";
+import FormData from "form-data";
 import { stdout } from "test-console";
 import { THttpClient } from "./httpClient";
 import { handleRequestDebugLog } from "../js/common";
+import { runInRequestContext } from "../js/requestContext";
 
 const setLogLvl = async (httpClient: THttpClient, logdebug) => {
   const response = await httpClient.post({
@@ -16,6 +19,60 @@ module.exports = function (httpClient: THttpClient) {
   describe("Logging", () => {
     after(async () => {
       await setLogLvl(httpClient, false);
+    });
+
+    describe("request id", () => {
+      const logObjectsOf = (logLines: string[]) =>
+        logLines.flatMap((l) => {
+          try {
+            return [JSON.parse(l)];
+          } catch {
+            return [];
+          }
+        });
+
+      it("should be logged for every log line of a request, also from response event listeners", async () => {
+        await setLogLvl(httpClient, { channels: ["requests", "trace"] });
+        const inspect = stdout.inspect();
+
+        const response = await httpClient.get({
+          path: "/cities/38002",
+          headers: { "x-request-id": "REQ-ID-OF-A-GET" },
+        });
+
+        inspect.restore();
+        await setLogLvl(httpClient, false);
+        assert.equal(response.status, 200);
+        const logObjects = logObjectsOf(inspect.output).filter(
+          (l) => l.channel === "requests" || l.channel === "trace",
+        );
+        // the 'took ... ms' line is logged in the 'finish' listener of the response
+        assert.ok(logObjects.some((l) => l.channel === "requests" && / took /.test(l.message)));
+        logObjects.forEach((l) => assert.equal(l.reqId, "REQ-ID-OF-A-GET", JSON.stringify(l)));
+      });
+
+      it("should be known in listeners of a streaming upload (triggered by the incoming data)", async () => {
+        await setLogLvl(httpClient, { channels: ["mocha"] });
+        const formData = new FormData();
+        formData.append("image", fs.createReadStream("test/files/test.jpg"));
+        formData.append("pdf", fs.createReadStream("test/files/test.pdf"));
+        const inspect = stdout.inspect();
+
+        const response = await httpClient.post({
+          path: `/persons/ab0fb783-0d36-4511-8ca5-9e29390eea4a/upStream`,
+          headers: { ...formData.getHeaders(), "x-request-id": "REQ-ID-OF-AN-UPLOAD" },
+          body: formData,
+        });
+
+        inspect.restore();
+        await setLogLvl(httpClient, false);
+        assert.equal(response.status, 200);
+        const fileLogs = logObjectsOf(inspect.output).filter((l) =>
+          /upStream received file/.test(l.message),
+        );
+        assert.equal(fileLogs.length, 2);
+        fileLogs.forEach((l) => assert.equal(l.reqId, "REQ-ID-OF-AN-UPLOAD", JSON.stringify(l)));
+      });
     });
 
     describe("logging routes", () => {
@@ -61,7 +118,9 @@ module.exports = function (httpClient: THttpClient) {
         const { logdebug } = global.sri4node_configuration;
         global.sri4node_configuration.logdebug = { ...logdebug, statuses: new Set([200]) };
         try {
-          assert.doesNotThrow(() => handleRequestDebugLog(200));
+          assert.doesNotThrow(() =>
+            runInRequestContext({ reqId: "no-buffer" }, [], () => handleRequestDebugLog(200)),
+          );
         } finally {
           global.sri4node_configuration.logdebug = logdebug;
         }

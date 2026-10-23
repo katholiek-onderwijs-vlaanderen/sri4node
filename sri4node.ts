@@ -20,7 +20,6 @@ import pMap from "p-map";
 import busboy from "busboy";
 import EventEmitter from "events";
 import pEvent from "p-event";
-import httpContext from "express-http-context";
 import shortid from "shortid";
 import { createHash, timingSafeEqual } from "crypto";
 
@@ -89,6 +88,7 @@ import * as listResource from "./js/listResource";
 import * as regularResource from "./js/regularResource";
 import * as utilLib from "./js/utilLib";
 import { overloadProtectionFactory } from "./js/overloadProtection";
+import { getReqId, runInRequestContext } from "./js/requestContext";
 import * as relationFilters from "./js/relationsFilter";
 import { ServerResponse } from "http";
 
@@ -480,7 +480,7 @@ const expressWrapper = (
         readOnly = readOnly0;
       }
 
-      const reqId = httpContext.get("reqId");
+      const reqId = getReqId();
       if (reqId !== undefined) {
         resp.set("vsko-req-id", reqId);
       } else {
@@ -686,7 +686,7 @@ const expressWrapper = (
         }
       } else if (err instanceof SriError || err?.__proto__?.constructor?.name === "SriError") {
         if (err.status > 0) {
-          const reqId = httpContext.get("reqId");
+          const reqId = getReqId();
           if (reqId !== undefined) {
             err.body.vskoReqId = reqId;
             err.headers["vsko-req-id"] = reqId;
@@ -1204,11 +1204,8 @@ async function configure(app: Application, sriConfig: TSriConfig): Promise<TSriS
       });
     });
 
-    app.use(httpContext.middleware);
     // Run the context for each request. Assign a unique identifier to each request
     app.use((req, res, next) => {
-      httpContext.ns.bindEmitter(req);
-      httpContext.ns.bindEmitter(res);
       let reqId: string | string[];
       if (req.headers["x-request-id"] !== undefined) {
         // if present use the id provided by heroku
@@ -1222,8 +1219,11 @@ async function configure(app: Application, sriConfig: TSriConfig): Promise<TSriS
       if (resolvedSriConfig.id !== undefined) {
         reqId = `${resolvedSriConfig.id}#${reqId}`;
       }
-      httpContext.set("reqId", reqId);
-      next();
+      runInRequestContext(
+        { reqId: Array.isArray(reqId) ? reqId.join(",") : reqId },
+        [req, res],
+        () => next(),
+      );
     });
 
     await pMap(
