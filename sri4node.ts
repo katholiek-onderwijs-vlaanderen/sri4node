@@ -455,6 +455,9 @@ const expressWrapper = (
       debug("requests", `${reqMsgStart} took ${ms.toFixed(2)} ms`);
     });
     debug("trace", "Starting express wrapper");
+    // start the pipeline before the try, because the finally always ends it (also when for example
+    // the batch matching fails), otherwise the number of used pipelines would become negative
+    global.overloadProtection.startPipeline();
     try {
       let batchRoutingDuration = 0;
       if (isBatchRequest) {
@@ -476,7 +479,6 @@ const expressWrapper = (
       } else {
         readOnly = readOnly0;
       }
-      global.overloadProtection.startPipeline();
 
       const reqId = httpContext.get("reqId");
       if (reqId !== undefined) {

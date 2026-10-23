@@ -1692,11 +1692,9 @@ function matchBatch(req) {
 }
 var batchOperation = async function batchOperation2(sriRequest, internalUtils) {
   const reqBody = sriRequest.body || [];
-  const batchConcurrency = Math.min(
-    maxSubListLen(reqBody),
-    global.sri4node_configuration.batchConcurrency
+  const batchConcurrency = global.overloadProtection.startPipeline(
+    Math.min(maxSubListLen(reqBody), global.sri4node_configuration.batchConcurrency)
   );
-  global.overloadProtection.startPipeline(batchConcurrency);
   try {
     let batchFailed = false;
     const handleBatchInBatchOperation = async (batch, tx) => {
@@ -3834,6 +3832,11 @@ function overloadProtectionFactory(config) {
       }
       return true;
     },
+    /**
+     * @param nr the number of pipelines wanted
+     * @returns the number of pipelines that has been given, which can be lower than nr when not
+     *  enough are left (endPipeline must be called with this number, not with nr)
+     */
     startPipeline: (nr = 1) => {
       if (config !== void 0) {
         const remainingCap = Math.max(config.maxPipelines - usedPipelines, 1);
@@ -3845,7 +3848,7 @@ function overloadProtectionFactory(config) {
         );
         return nrServed;
       }
-      return null;
+      return nr;
     },
     endPipeline: (nr = 1) => {
       if (config !== void 0) {
@@ -4566,6 +4569,7 @@ var expressWrapper = (func, sriConfig, mapping, isStreamingRequest, isBatchReque
     debug("requests", `${reqMsgStart} took ${ms.toFixed(2)} ms`);
   });
   debug("trace", "Starting express wrapper");
+  global.overloadProtection.startPipeline();
   try {
     let batchRoutingDuration = 0;
     if (isBatchRequest) {
@@ -4583,7 +4587,6 @@ var expressWrapper = (func, sriConfig, mapping, isStreamingRequest, isBatchReque
     } else {
       readOnly = readOnly0;
     }
-    global.overloadProtection.startPipeline();
     const reqId = httpContext3.get("reqId");
     if (reqId !== void 0) {
       resp.set("vsko-req-id", reqId);

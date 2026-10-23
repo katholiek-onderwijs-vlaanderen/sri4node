@@ -190,11 +190,10 @@ const batchOperation: TSriRequestHandlerForBatch = async function batchOperation
   internalUtils,
 ): Promise<TSriResult> {
   const reqBody: Array<TSriBatchElement> = (sriRequest.body as Array<TSriBatchElement>) || [];
-  const batchConcurrency = Math.min(
-    maxSubListLen(reqBody),
-    global.sri4node_configuration.batchConcurrency,
+  // only use (and give back at the end) the pipelines that the overload protection gave us
+  const batchConcurrency = global.overloadProtection.startPipeline(
+    Math.min(maxSubListLen(reqBody), global.sri4node_configuration.batchConcurrency),
   );
-  global.overloadProtection.startPipeline(batchConcurrency);
   try {
     let batchFailed = false;
 
