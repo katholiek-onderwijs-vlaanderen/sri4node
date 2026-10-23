@@ -270,9 +270,17 @@ async function preparePatchInsideTransaction(
     sriRequest.body = jsonPatch.applyPatch(result.object, patch, true, false).newDocument;
     debug("trace", `Patched resource looks like this: ${JSON.stringify(sriRequest.body, null, 2)}`);
   } catch (e) {
+    // do not return the error object itself: its 'tree' property (also pretty printed in its
+    // 'message') contains the complete stored document, before any security check has been done
     throw new SriError({
       status: 400,
-      errors: [{ code: "patch.invalid", msg: "The patch could not be applied.", error: e }],
+      errors: [
+        {
+          code: "patch.invalid",
+          msg: "The patch could not be applied.",
+          error: { name: e?.name, index: e?.index, operation: e?.operation },
+        },
+      ],
     });
   }
 

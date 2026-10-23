@@ -575,5 +575,22 @@ module.exports = function (httpClient: THttpClient) {
         assert.equal(response.body.errors[0].code, "patch.invalid");
       });
     });
+
+    describe("PATCH that can not be applied", () => {
+      it("should not return the stored resource in the error", async () => {
+        const patch = [{ op: "test", path: "/streetnumber", value: "not the streetnumber" }];
+        const response = await httpClient.patch({
+          path: personSabine,
+          body: patch,
+          auth: "sabine",
+        });
+        assert.equal(response.status, 400);
+        assert.equal(response.body.errors[0].code, "patch.invalid");
+        assert.equal(response.body.errors[0].error.name, "TEST_OPERATION_FAILED");
+        assert.deepEqual(response.body.errors[0].error.operation, patch[0]);
+        assert.notProperty(response.body.errors[0].error, "tree");
+        assert.notInclude(JSON.stringify(response.body), personSabine.split("/").pop());
+      });
+    });
   });
 };
