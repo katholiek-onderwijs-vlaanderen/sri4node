@@ -13,6 +13,22 @@ module.exports = function (httpClient: THttpClient) {
       await setLogLvl(httpClient, false);
     });
 
+    it("a document that fails validation should not be logged by default", async () => {
+      await setLogLvl(httpClient, false);
+      const inspect = stdout.inspect();
+
+      const response = await httpClient.put({
+        path: "/cities/100003",
+        body: { key: 100003, name: "a-name-that-should-not-be-logged" }, // nisCode is missing
+        auth: "sabine",
+      });
+
+      inspect.restore();
+      assert.equal(response.status, 409);
+      assert.ok(inspect.output.length > 0);
+      assert.ok(!inspect.output.some((l) => l.includes("a-name-that-should-not-be-logged")));
+    });
+
     it("single get - no logging", async () => {
       await setLogLvl(httpClient, false);
       const inspect = stdout.inspect();

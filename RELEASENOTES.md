@@ -15,6 +15,8 @@ cfr. [keepachangelog.com](https://keepachangelog.com/en/1.1.0/)
 
 ### Changed
 
+- schema validation failures no longer log the complete document and json schema, unless the `trace` log channel is enabled (the document can contain personal data)
+
 ### Deprecated
 
 ### Removed
