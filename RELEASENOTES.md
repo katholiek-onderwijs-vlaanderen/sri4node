@@ -26,6 +26,8 @@ cfr. [keepachangelog.com](https://keepachangelog.com/en/1.1.0/)
 
 ### Fixed
 
+- batch: the phase syncer did work proportional to the batch size for every step of every item (copying the request map to find the parent request, taking the next queued job from a Set with many deleted entries, looking up failed multi-row operations in arrays), which made big batches quadratic
+
 ### Security
 
 - defaultFilter: escape the property names of a json path filter (`?jsonColumn.some.property=...`), they were put inside the sql without escaping (sql injection)
