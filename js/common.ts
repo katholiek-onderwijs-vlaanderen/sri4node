@@ -1048,13 +1048,33 @@ function maskDatabaseConnectionParameters(
     masked.password = "***";
   }
   if (typeof masked.connectionString === "string") {
-    masked.connectionString = masked.connectionString
-      // postgres://user:password@host/db
-      .replace(/^([^:/]+:\/\/[^:@/]*:)[^@]*@/, "$1***@")
-      // postgres://host/db?password=... or host=... password=...
-      .replace(/(password=)[^&\s]*/gi, "$1***");
+    masked.connectionString = maskConnectionString(masked.connectionString);
   }
   return masked;
+}
+
+/**
+ * Parse the connection string as an url (like pg does) instead of using regexes, so things like
+ * an '@' inside the password or an url-encoded 'password' parameter name are handled correctly.
+ *
+ * @param connectionString
+ * @returns the connection string with the password (in the url and in the parameters) masked,
+ *  or completely masked if it can not be parsed
+ */
+function maskConnectionString(connectionString: string): string {
+  let url: URL;
+  try {
+    url = new URL(connectionString);
+  } catch {
+    return "***";
+  }
+  if (url.password !== "") {
+    url.password = "***";
+  }
+  [...url.searchParams.keys()]
+    .filter((key) => /password/i.test(key))
+    .forEach((key) => url.searchParams.set(key, "***"));
+  return url.toString();
 }
 
 /**

@@ -29,6 +29,27 @@ describe("maskDatabaseConnectionParameters(...)", () => {
     );
   });
 
+  it("should mask the complete password when it contains an @", () => {
+    const masked = maskDatabaseConnectionParameters({
+      connectionString: "postgres://sri4node:prefix@secret@localhost/postgres",
+    });
+    assert.equal(masked.connectionString, "postgres://sri4node:***@localhost/postgres");
+  });
+
+  it("should mask an url-encoded password parameter inside a connection string", () => {
+    const masked = maskDatabaseConnectionParameters({
+      connectionString: "postgres://localhost/postgres?pass%77ord=secret",
+    });
+    assert.notInclude(masked.connectionString, "secret");
+  });
+
+  it("should completely mask a connection string that can not be parsed", () => {
+    const masked = maskDatabaseConnectionParameters({
+      connectionString: "host=localhost password=secret",
+    });
+    assert.equal(masked.connectionString, "***");
+  });
+
   it("should leave a connection string without password untouched", () => {
     const masked = maskDatabaseConnectionParameters({
       connectionString: "postgres://sri4node@localhost:5432/postgres",

@@ -59,6 +59,7 @@ var import_express_http_context3 = __toESM(require("express-http-context"));
 var import_shortid = __toESM(require("shortid"));
 
 // js/common.ts
+var import_url = require("url");
 var import_pg_promise = __toESM(require("pg-promise"));
 var import_pg_monitor = __toESM(require("pg-monitor"));
 var import_crypto = require("crypto");
@@ -305,7 +306,7 @@ function isStreamingCustomRouteDefinition(cr) {
 var import_peggy = __toESM(require("peggy"));
 
 // js/common.ts
-var import_url = __toESM(require("url"));
+var import_url2 = __toESM(require("url"));
 var import_events = __toESM(require("events"));
 var import_p_event = __toESM(require("p-event"));
 var import_path = __toESM(require("path"));
@@ -570,7 +571,7 @@ function urlToTypeAndKey(urlToParse) {
   if (typeof urlToParse !== "string") {
     throw new Error(`urlToTypeAndKey requires a string argument instead of ${urlToParse}`);
   }
-  const parsedUrl = import_url.default.parse(urlToParse);
+  const parsedUrl = import_url2.default.parse(urlToParse);
   const pathName = parsedUrl.pathname?.replace(/\/$/, "");
   const parts = pathName?.split("/");
   const type = import_lodash.default.initial(parts).join("/");
@@ -803,9 +804,22 @@ function maskDatabaseConnectionParameters(cn) {
     masked.password = "***";
   }
   if (typeof masked.connectionString === "string") {
-    masked.connectionString = masked.connectionString.replace(/^([^:/]+:\/\/[^:@/]*:)[^@]*@/, "$1***@").replace(/(password=)[^&\s]*/gi, "$1***");
+    masked.connectionString = maskConnectionString(masked.connectionString);
   }
   return masked;
+}
+function maskConnectionString(connectionString) {
+  let url5;
+  try {
+    url5 = new import_url.URL(connectionString);
+  } catch {
+    return "***";
+  }
+  if (url5.password !== "") {
+    url5.password = "***";
+  }
+  [...url5.searchParams.keys()].filter((key) => /password/i.test(key)).forEach((key) => url5.searchParams.set(key, "***"));
+  return url5.toString();
 }
 async function pgExec(db, query, sriRequest) {
   const { sql, values } = query.toParameterizedSql();
@@ -1249,7 +1263,7 @@ function findPropertyInJsonSchema(schema, propertyName) {
 var import_lodash2 = __toESM(require("lodash"));
 var import_p_map3 = __toESM(require("p-map"));
 var import_p_each_series = __toESM(require("p-each-series"));
-var import_url2 = __toESM(require("url"));
+var import_url3 = __toESM(require("url"));
 var import_JSONStream = __toESM(require("JSONStream"));
 var import_events3 = __toESM(require("events"));
 var import_p_event3 = __toESM(require("p-event"));
@@ -1580,7 +1594,7 @@ function matchHref(href, verb) {
       errors: [{ code: "no.verb", msg: `No VERB stated for ${href}.` }]
     });
   }
-  const parsedUrl = import_url2.default.parse(href, true);
+  const parsedUrl = import_url3.default.parse(href, true);
   const queryParams = parsedUrl.query;
   const path2 = (parsedUrl.pathname || "").replace(/\/$/, "");
   const batchHandlerMap = global.sri4node_configuration.batchHandlerMap;
@@ -2652,7 +2666,7 @@ async function informationSchema(db, sriConfig) {
 var import_lodash5 = __toESM(require("lodash"));
 var import_p_map5 = __toESM(require("p-map"));
 var import_p_filter = __toESM(require("p-filter"));
-var import_url3 = __toESM(require("url"));
+var import_url4 = __toESM(require("url"));
 
 // js/expand.ts
 var import_lodash4 = __toESM(require("lodash"));
@@ -3146,7 +3160,7 @@ async function isPartOf(phaseSyncer, tx, sriRequest, mapping) {
       }
       return false;
     }
-    const { query: paramsB } = import_url3.default.parse(urlB, true);
+    const { query: paramsB } = import_url4.default.parse(urlB, true);
     const queryB = prepareSQL();
     try {
       await getSQLFromListResource(mapping, paramsB, false, tx, queryB);
@@ -3165,7 +3179,7 @@ async function isPartOf(phaseSyncer, tx, sriRequest, mapping) {
       );
       query.params.push(...valuesB);
     } else {
-      const { query: paramsA } = import_url3.default.parse(urlA, true);
+      const { query: paramsA } = import_url4.default.parse(urlA, true);
       const queryA = prepareSQL();
       try {
         await getSQLFromListResource(mapping, paramsA, false, tx, queryA);
