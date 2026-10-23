@@ -227,33 +227,52 @@ async function phaseSyncedSettle(
       if (jobsToWake.length > 0) {
         // Only handle beforePhaseHooks when there are jobs to wake - otherwise the phaseSyncer
         // will be terminated
-        try {
-          await applyHooks(
-            "ps",
-            beforePhaseHooks || [],
-            (f) => f(sriRequestMap, jobMap, pendingJobs),
-            getParentSriRequestFromRequestMap(sriRequestMap),
-          );
-        } catch (err) {
-          // None of the jobs of this phase has been woken up yet, so every job that does not get
-          // the error has to be woken up below, otherwise it would wait forever (and keep its
-          // database connection).
-          const failedJob = err.sriRequestID
-            ? sriRequestIDToPhaseSyncerMap.get(err.sriRequestID)
-            : undefined;
-          if (failedJob === undefined || !pendingJobs.has(failedJob.id)) {
-            // the error can not be linked to a single job -> the whole phase fails
-            pendingJobs.forEach((id) => jobMap.get(id)?.jobEmitter.queue("sriError", err));
-            return;
+        const hooks = beforePhaseHooks || [];
+        // index of the first hook that did not complete yet
+        let hookIdx = 0;
+        while (hookIdx < hooks.length) {
+          try {
+            await applyHooks(
+              "ps",
+              hooks.slice(hookIdx),
+              async (f) => {
+                await f(sriRequestMap, jobMap, pendingJobs);
+                hookIdx += 1;
+              },
+              getParentSriRequestFromRequestMap(sriRequestMap),
+            );
+          } catch (err) {
+            // None of the jobs of this phase has been woken up yet, so every job that does not get
+            // the error has to be woken up below, otherwise it would wait forever (and keep its
+            // database connection).
+            const failedJob = err.sriRequestID
+              ? sriRequestIDToPhaseSyncerMap.get(err.sriRequestID)
+              : undefined;
+            if (failedJob === undefined || !pendingJobs.has(failedJob.id)) {
+              // the error can not be linked to a single job -> the whole phase fails
+              // (each job gets its own copy, as the batch sets the href and verb on the error)
+              pendingJobs.forEach((id) =>
+                jobMap
+                  .get(id)
+                  ?.jobEmitter.queue(
+                    "sriError",
+                    Object.assign(Object.create(Object.getPrototypeOf(err)), err),
+                  ),
+              );
+              return;
+            }
+            failedJob.jobEmitter.queue("sriError", err);
+            if (getParentSriRequestFromRequestMap(sriRequestMap).readOnly !== true) {
+              // the other jobs will be cancelled when the failed job reports its failure
+              return;
+            }
+            // In a read-only batch the other jobs just continue, but the hooks that did not
+            // complete yet (like the one fetching the keys requested by the GETs) still have to run
+            // for them. The failed job is no longer pending, so the hooks will skip it.
+            pendingJobs.delete(failedJob.id);
+            jobsToWake = jobsToWake.filter((id) => id !== failedJob.id);
+            queuedJobs.delete(failedJob.id);
           }
-          failedJob.jobEmitter.queue("sriError", err);
-          if (getParentSriRequestFromRequestMap(sriRequestMap).readOnly !== true) {
-            // the other jobs will be cancelled when the failed job reports its failure
-            return;
-          }
-          // in a read-only batch the other jobs just continue
-          jobsToWake = jobsToWake.filter((id) => id !== failedJob.id);
-          queuedJobs.delete(failedJob.id);
         }
       }
 

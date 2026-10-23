@@ -1370,25 +1370,38 @@ async function phaseSyncedSettle(jobList, { concurrency, beforePhaseHooks } = {}
       queuedJobs = new Set(jobsToQueue);
       phasePendingJobs = new Set(pendingJobs);
       if (jobsToWake.length > 0) {
-        try {
-          await applyHooks(
-            "ps",
-            beforePhaseHooks || [],
-            (f) => f(sriRequestMap, jobMap, pendingJobs),
-            getParentSriRequestFromRequestMap(sriRequestMap)
-          );
-        } catch (err) {
-          const failedJob = err.sriRequestID ? sriRequestIDToPhaseSyncerMap.get(err.sriRequestID) : void 0;
-          if (failedJob === void 0 || !pendingJobs.has(failedJob.id)) {
-            pendingJobs.forEach((id) => jobMap.get(id)?.jobEmitter.queue("sriError", err));
-            return;
+        const hooks = beforePhaseHooks || [];
+        let hookIdx = 0;
+        while (hookIdx < hooks.length) {
+          try {
+            await applyHooks(
+              "ps",
+              hooks.slice(hookIdx),
+              async (f) => {
+                await f(sriRequestMap, jobMap, pendingJobs);
+                hookIdx += 1;
+              },
+              getParentSriRequestFromRequestMap(sriRequestMap)
+            );
+          } catch (err) {
+            const failedJob = err.sriRequestID ? sriRequestIDToPhaseSyncerMap.get(err.sriRequestID) : void 0;
+            if (failedJob === void 0 || !pendingJobs.has(failedJob.id)) {
+              pendingJobs.forEach(
+                (id) => jobMap.get(id)?.jobEmitter.queue(
+                  "sriError",
+                  Object.assign(Object.create(Object.getPrototypeOf(err)), err)
+                )
+              );
+              return;
+            }
+            failedJob.jobEmitter.queue("sriError", err);
+            if (getParentSriRequestFromRequestMap(sriRequestMap).readOnly !== true) {
+              return;
+            }
+            pendingJobs.delete(failedJob.id);
+            jobsToWake = jobsToWake.filter((id) => id !== failedJob.id);
+            queuedJobs.delete(failedJob.id);
           }
-          failedJob.jobEmitter.queue("sriError", err);
-          if (getParentSriRequestFromRequestMap(sriRequestMap).readOnly !== true) {
-            return;
-          }
-          jobsToWake = jobsToWake.filter((id) => id !== failedJob.id);
-          queuedJobs.delete(failedJob.id);
         }
       }
       jobsToWake.forEach((id) => {

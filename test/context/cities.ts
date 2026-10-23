@@ -35,6 +35,13 @@ module.exports = function (sri4node: typeof Sri4Node) {
         if (sriRequest.params?.key === "100002") {
           sriRequest.generateError = true;
         }
+        if (sriRequest.params?.key === "100003") {
+          // fail in the beforePhase that fetches the keys requested by the GETs
+          sriRequest.userData.generateErrorInPhases = 2;
+        }
+        if (sriRequest.params?.key === "100004") {
+          sriRequest.userData.generateUnlinkedError = true;
+        }
       },
     ],
   };
