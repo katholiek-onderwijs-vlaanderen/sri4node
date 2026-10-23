@@ -2336,6 +2336,9 @@ function filterBoolean(select, filter, value2, _mapping, _baseType, _field) {
     select.sql(`"${filter.key}" = `).param(value2);
   }
 }
+function toEscapedStringLiteral(s) {
+  return `E'${s.replace(/\\/g, "\\\\").replace(/'/g, "''")}'`;
+}
 function filterJson(select, filter, value2, mapping, _baseType, _field) {
   const { path: path2 } = filter;
   if (path2 == null) {
@@ -2355,7 +2358,7 @@ function filterJson(select, filter, value2, mapping, _baseType, _field) {
       if (jsonKey === "") {
         jsonKey = `"${part}"`;
       } else {
-        jsonKey = `(${jsonKey})::json->>'${part}'`;
+        jsonKey = `(${jsonKey})::json->>${toEscapedStringLiteral(part)}`;
       }
     });
     jsonKey = `(${jsonKey})`;

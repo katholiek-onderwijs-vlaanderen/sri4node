@@ -193,6 +193,7 @@ describe("Sri4node SERVER TESTS", function () {
   runTestIfNeeded("./defaultFilter/testDefaultFilterGreater.ts", [httpClient]);
   runTestIfNeeded("./defaultFilter/testDefaultFilterGreaterOrEqual.ts", [httpClient]);
   runTestIfNeeded("./defaultFilter/testDefaultFilterIn.ts", [httpClient]);
+  runTestIfNeeded("./defaultFilter/testDefaultFilterJson.ts", [httpClient]);
   runTestIfNeeded("./defaultFilter/testDefaultFilterInvalidParameter.ts", [httpClient]);
   runTestIfNeeded("./defaultFilter/testDefaultFilterLess.ts", [httpClient]);
   runTestIfNeeded("./defaultFilter/testDefaultFilterLessOrEqual.ts", [httpClient]);

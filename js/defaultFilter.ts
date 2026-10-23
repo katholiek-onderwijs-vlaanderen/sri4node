@@ -297,6 +297,18 @@ function filterBoolean(
   }
 }
 
+/**
+ * Turns any string into a safe postgres string literal.
+ * An escape string (E'...') is used, so backslashes are always interpreted the same way,
+ * regardless of the standard_conforming_strings setting.
+ *
+ * @param s
+ * @returns the string literal, including the surrounding quotes
+ */
+function toEscapedStringLiteral(s: string): string {
+  return `E'${s.replace(/\\/g, "\\\\").replace(/'/g, "''")}'`;
+}
+
 function filterJson(
   select: TPreparedSql,
   filter: TParsedParam,
@@ -323,7 +335,7 @@ function filterJson(
       if (jsonKey === "") {
         jsonKey = `"${part}"`;
       } else {
-        jsonKey = `(${jsonKey})::json->>'${part}'`;
+        jsonKey = `(${jsonKey})::json->>${toEscapedStringLiteral(part)}`;
       }
     });
     jsonKey = `(${jsonKey})`;
