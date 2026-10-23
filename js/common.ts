@@ -1026,9 +1026,35 @@ async function pgConnect(sri4nodeConfig: TSriConfig) {
     ...sri4nodeConfig.databaseConnectionParameters,
   };
 
-  console.log(`Using database connection object : [${JSON.stringify(cn)}]`);
+  console.log(
+    `Using database connection object : [${JSON.stringify(maskDatabaseConnectionParameters(cn))}]`,
+  );
 
   return pgp(cn);
+}
+
+/**
+ * Returns a copy of the database connection parameters that is safe to log:
+ * the password (both the property and the one inside the connection string) is masked.
+ *
+ * @param cn the database connection parameters
+ * @returns a copy of cn without the password
+ */
+function maskDatabaseConnectionParameters(
+  cn: IExtendedDatabaseConnectionParameters,
+): IExtendedDatabaseConnectionParameters {
+  const masked = { ...cn };
+  if (masked.password !== undefined) {
+    masked.password = "***";
+  }
+  if (typeof masked.connectionString === "string") {
+    masked.connectionString = masked.connectionString
+      // postgres://user:password@host/db
+      .replace(/^([^:/]+:\/\/[^:@/]*:)[^@]*@/, "$1***@")
+      // postgres://host/db?password=... or host=... password=...
+      .replace(/(password=)[^&\s]*/gi, "$1***");
+  }
+  return masked;
 }
 
 /**
@@ -1714,6 +1740,7 @@ export {
   transformRowToObject,
   pgInit,
   pgConnect,
+  maskDatabaseConnectionParameters,
   pgExec,
   pgResult,
   createPreparedStatement,

@@ -792,8 +792,20 @@ async function pgConnect(sri4nodeConfig) {
     // 4 hours
     ...sri4nodeConfig.databaseConnectionParameters
   };
-  console.log(`Using database connection object : [${JSON.stringify(cn)}]`);
+  console.log(
+    `Using database connection object : [${JSON.stringify(maskDatabaseConnectionParameters(cn))}]`
+  );
   return pgp(cn);
+}
+function maskDatabaseConnectionParameters(cn) {
+  const masked = { ...cn };
+  if (masked.password !== void 0) {
+    masked.password = "***";
+  }
+  if (typeof masked.connectionString === "string") {
+    masked.connectionString = masked.connectionString.replace(/^([^:/]+:\/\/[^:@/]*:)[^@]*@/, "$1***@").replace(/(password=)[^&\s]*/gi, "$1***");
+  }
+  return masked;
 }
 async function pgExec(db, query, sriRequest) {
   const { sql, values } = query.toParameterizedSql();
