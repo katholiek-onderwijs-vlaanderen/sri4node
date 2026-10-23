@@ -17,7 +17,7 @@ function fromTypesFilter(
   let fromCondition;
   let whereCondition;
   let fromTable;
-  let types;
+  let types: string[];
 
   if (value && mapping.map?.from?.references) {
     fromCondition = select.text.split(" from")[1];
@@ -25,7 +25,7 @@ function fromTypesFilter(
     fromCondition = fromCondition.split("where")[0];
 
     const table = common.tableFromMapping(mapping);
-    types = value.split(",").join("','");
+    types = value.split(",");
     fromTable =
       mapping.map.from.references.split("/")[mapping.map.from.references.split("/").length - 1];
 
@@ -35,9 +35,9 @@ function fromTypesFilter(
         : `select distinct ${table}.*`;
     sql += ` from ${fromCondition} JOIN ${fromTable} c on c.key = ${table}.from `;
     sql += ` where ${whereCondition}`;
-    sql += ` AND c.type in ('${types}') AND c."$$meta.deleted" = false `;
 
     select.text = sql;
+    select.sql(" AND c.type in (").array(types).sql(`) AND c."$$meta.deleted" = false `);
   }
 }
 
@@ -54,7 +54,7 @@ function toTypesFilter(
   let fromCondition;
   let whereCondition;
   let toTable: string;
-  let types: string;
+  let types: string[];
 
   if (value && mapping.map?.to?.references) {
     fromCondition = select.text.split(" from")[1];
@@ -62,7 +62,7 @@ function toTypesFilter(
     fromCondition = fromCondition.split("where")[0];
 
     const table = common.tableFromMapping(mapping);
-    types = value.split(",").join("','");
+    types = value.split(",");
     toTable = mapping.map.to.references.split("/")[mapping.map.to.references.split("/").length - 1];
 
     sql =
@@ -71,9 +71,9 @@ function toTypesFilter(
         : `select distinct ${table}.*`;
     sql += ` FROM ${fromCondition} JOIN ${toTable} c2 on c2.key = ${table}.to `;
     sql += ` where ${whereCondition}`;
-    sql += ` AND c2.type in ('${types}') AND c2."$$meta.deleted" = false `;
 
     select.text = sql;
+    select.sql(" AND c2.type in (").array(types).sql(`) AND c2."$$meta.deleted" = false `);
   }
 }
 

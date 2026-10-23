@@ -3812,13 +3812,13 @@ function fromTypesFilter(value2, select, _key, _database, _doCount, mapping, _ur
     whereCondition = fromCondition.split("where")[1];
     fromCondition = fromCondition.split("where")[0];
     const table = tableFromMapping(mapping);
-    types = value2.split(",").join("','");
+    types = value2.split(",");
     fromTable = mapping.map.from.references.split("/")[mapping.map.from.references.split("/").length - 1];
     sql = select.text.indexOf("count") !== -1 ? `select count(distinct ${table}.*)` : `select distinct ${table}.*`;
     sql += ` from ${fromCondition} JOIN ${fromTable} c on c.key = ${table}.from `;
     sql += ` where ${whereCondition}`;
-    sql += ` AND c.type in ('${types}') AND c."$$meta.deleted" = false `;
     select.text = sql;
+    select.sql(" AND c.type in (").array(types).sql(`) AND c."$$meta.deleted" = false `);
   }
 }
 function toTypesFilter(value2, select, _key, _database, _doCount, mapping, _urlParameters) {
@@ -3832,13 +3832,13 @@ function toTypesFilter(value2, select, _key, _database, _doCount, mapping, _urlP
     whereCondition = fromCondition.split("where")[1];
     fromCondition = fromCondition.split("where")[0];
     const table = tableFromMapping(mapping);
-    types = value2.split(",").join("','");
+    types = value2.split(",");
     toTable = mapping.map.to.references.split("/")[mapping.map.to.references.split("/").length - 1];
     sql = select.text.indexOf("count") !== -1 ? `select count(distinct ${table}.*)` : `select distinct ${table}.*`;
     sql += ` FROM ${fromCondition} JOIN ${toTable} c2 on c2.key = ${table}.to `;
     sql += ` where ${whereCondition}`;
-    sql += ` AND c2.type in ('${types}') AND c2."$$meta.deleted" = false `;
     select.text = sql;
+    select.sql(" AND c2.type in (").array(types).sql(`) AND c2."$$meta.deleted" = false `);
   }
 }
 function fromsFilter(value2, select, _key, _database, _doCount, mapping, _urlParameters) {
