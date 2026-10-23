@@ -66,10 +66,18 @@ module.exports = function (httpClient: THttpClient) {
         streaming: true,
       });
 
+      // Do not check response.trailers here: undici keeps reading the socket in the background and
+      // fills in the trailers object as soon as the response is complete, so for a small response the
+      // trailers can already be present before the body is consumed (flaky on slow CI runners).
       assert.strictEqual(
-        response.trailers["server-timing"],
+        response.headers["trailer"],
+        "Server-Timing",
+        "Trailer header announcing Server-Timing is missing.",
+      );
+      assert.strictEqual(
+        response.headers["server-timing"],
         undefined,
-        "Server-Timing header is set before stream is received ?!.",
+        "Server-Timing should be sent as a trailer, not as a regular header.",
       );
       for await (const _data of response.body) {
         // just throw away data
