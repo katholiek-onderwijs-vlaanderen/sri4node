@@ -1419,8 +1419,9 @@ async function phaseSyncedSettle(jobList, { concurrency, beforePhaseHooks } = {}
         }
       });
     };
+    const hasFreeSlot = () => phasePendingJobs.size - queuedJobs.size < (concurrency || 1);
     const startQueuedJob = () => {
-      if (phasePendingJobs.size - queuedJobs.size > (concurrency || 1)) {
+      if (!hasFreeSlot()) {
         error(
           "ERROR: PhaseSyncer: unexpected startQueuedJob() call while max number of concurrent jobs is still running ! -> NOT starting queued job"
         );
@@ -1498,13 +1499,7 @@ ERROR: ${err} - ${JSON.stringify(err)}
         pendingJobs.delete(id);
         queuedJobs.delete(id);
         phasePendingJobs.delete(id);
-        if (getParentSriRequestFromRequestMap(sriRequestMap).readOnly === true) {
-          if (phasePendingJobs.size === 0) {
-            await startNewPhase();
-          } else {
-            startQueuedJob();
-          }
-        } else if (!failureHasBeenBroadcasted) {
+        if (getParentSriRequestFromRequestMap(sriRequestMap).readOnly !== true && !failureHasBeenBroadcasted) {
           const parent = getParentSriRequestFromRequestMap(sriRequestMap);
           failureHasBeenBroadcasted = true;
           await pMap2(pendingJobs, async (id2) => {
@@ -1529,8 +1524,8 @@ ERROR: ${err} - ${JSON.stringify(err)}
         }
         if (phasePendingJobs.size === 0) {
           await startNewPhase();
-        } else {
-          await startQueuedJob();
+        } else if (hasFreeSlot()) {
+          startQueuedJob();
         }
       })
     );

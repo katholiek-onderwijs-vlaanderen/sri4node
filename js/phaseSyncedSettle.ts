@@ -297,11 +297,16 @@ async function phaseSyncedSettle(
     };
 
     /**
+     * @returns true when less jobs are executing their current phase than the concurrency allows
+     */
+    const hasFreeSlot = () => phasePendingJobs.size - queuedJobs.size < (concurrency || 1);
+
+    /**
      * This function will notify next job in queue it can start with execution of his current phase
      * and remove the job from the queue.
      */
     const startQueuedJob = () => {
-      if (phasePendingJobs.size - queuedJobs.size > (concurrency || 1)) {
+      if (!hasFreeSlot()) {
         error(
           "ERROR: PhaseSyncer: unexpected startQueuedJob() call while max number of concurrent jobs is still running ! -> NOT starting queued job",
         );
@@ -396,13 +401,11 @@ async function phaseSyncedSettle(
         queuedJobs.delete(id);
         phasePendingJobs.delete(id);
 
-        if (getParentSriRequestFromRequestMap(sriRequestMap).readOnly === true) {
-          if (phasePendingJobs.size === 0) {
-            await startNewPhase();
-          } else {
-            startQueuedJob();
-          }
-        } else if (!failureHasBeenBroadcasted) {
+        // in a read-only batch the other jobs just continue
+        if (
+          getParentSriRequestFromRequestMap(sriRequestMap).readOnly !== true &&
+          !failureHasBeenBroadcasted
+        ) {
           const parent = getParentSriRequestFromRequestMap(sriRequestMap);
           failureHasBeenBroadcasted = true;
           // failure of one job in batch leads to failure of the complete batch
@@ -441,8 +444,9 @@ async function phaseSyncedSettle(
         }
         if (phasePendingJobs.size === 0) {
           await startNewPhase();
-        } else {
-          await startQueuedJob();
+        } else if (hasFreeSlot()) {
+          // (a job that failed in a beforePhase hook while it was queued did not take a slot)
+          startQueuedJob();
         }
       }),
     );
