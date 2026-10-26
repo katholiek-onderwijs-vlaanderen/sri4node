@@ -3,6 +3,45 @@ import { IDatabase } from "pg-promise";
 import * as common from "./common";
 import { TPreparedSql, TResourceDefinition } from "./typeDefinitions";
 import { ParsedUrlQuery } from "querystring";
+import { SriError } from "./typeDefinitions";
+
+const TYPE_PATTERN = /^[A-Za-z0-9_-]+$/;
+const KEY_PATTERN = /^[A-Za-z0-9_-]+$/; // or a strict uuid regex if all keys are uuids
+
+/**
+ * Splits a comma separated query parameter and validates every item.
+ * Throws a 400 when an item is empty or contains unexpected characters.
+ */
+function parseList(value: string, parameter: string, pattern: RegExp): string[] {
+  const items = value.split(",").map((v) => v.trim());
+  const invalid = items.filter((v) => !pattern.test(v));
+  if (invalid.length > 0) {
+    throw new SriError({
+      status: 400,
+      errors: [
+        {
+          code: "invalid.query.parameter",
+          parameter,
+          value: invalid,
+          message: `Invalid value(s) for '${parameter}': only ${pattern.source} is allowed.`,
+        },
+      ],
+    });
+  }
+  return items;
+}
+
+/** '/persons/abc' -> 'abc' (permalinks are allowed, the key is validated) */
+function parseKeyList(value: string, parameter: string): string[] {
+  return parseList(
+    value
+      .split(",")
+      .map((v) => v.split("/").pop() ?? "")
+      .join(","),
+    parameter,
+    KEY_PATTERN,
+  );
+}
 
 function fromTypesFilter(
   value: string,
@@ -25,7 +64,7 @@ function fromTypesFilter(
     fromCondition = fromCondition.split("where")[0];
 
     const table = common.tableFromMapping(mapping);
-    types = value.split(",");
+    types = parseList(value, "fromTypes", TYPE_PATTERN);
     fromTable =
       mapping.map.from.references.split("/")[mapping.map.from.references.split("/").length - 1];
 
@@ -62,7 +101,7 @@ function toTypesFilter(
     fromCondition = fromCondition.split("where")[0];
 
     const table = common.tableFromMapping(mapping);
-    types = value.split(",");
+    types = parseList(value, "toTypes", TYPE_PATTERN);
     toTable = mapping.map.to.references.split("/")[mapping.map.to.references.split("/").length - 1];
 
     sql =
@@ -89,7 +128,7 @@ function fromsFilter(
   if (value) {
     const table = common.tableFromMapping(mapping);
 
-    const froms = value.split(",").map((val) => val.split("/")[val.split("/").length - 1]);
+    const froms = parseKeyList(value, "froms");
 
     select.sql(` AND ${table}.from in (`).array(froms).sql(")");
   }
@@ -107,7 +146,7 @@ function tosFilter(
   if (value) {
     const table = common.tableFromMapping(mapping);
 
-    const tos = value.split(",").map((val) => val.split("/")[val.split("/").length - 1]);
+    const tos = parseKeyList(value, "tos");
 
     select.sql(` AND ${table}.to in (`).array(tos).sql(")");
   }

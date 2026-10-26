@@ -3840,6 +3840,33 @@ __export(relationsFilter_exports, {
   toTypes: () => toTypesFilter,
   tos: () => tosFilter
 });
+var TYPE_PATTERN = /^[A-Za-z0-9_-]+$/;
+var KEY_PATTERN = /^[A-Za-z0-9_-]+$/;
+function parseList(value2, parameter, pattern) {
+  const items = value2.split(",").map((v) => v.trim());
+  const invalid = items.filter((v) => !pattern.test(v));
+  if (invalid.length > 0) {
+    throw new SriError({
+      status: 400,
+      errors: [
+        {
+          code: "invalid.query.parameter",
+          parameter,
+          value: invalid,
+          message: `Invalid value(s) for '${parameter}': only ${pattern.source} is allowed.`
+        }
+      ]
+    });
+  }
+  return items;
+}
+function parseKeyList(value2, parameter) {
+  return parseList(
+    value2.split(",").map((v) => v.split("/").pop() ?? "").join(","),
+    parameter,
+    KEY_PATTERN
+  );
+}
 function fromTypesFilter(value2, select, _key, _database, _doCount, mapping, _urlParameters) {
   let sql;
   let fromCondition;
@@ -3851,7 +3878,7 @@ function fromTypesFilter(value2, select, _key, _database, _doCount, mapping, _ur
     whereCondition = fromCondition.split("where")[1];
     fromCondition = fromCondition.split("where")[0];
     const table = tableFromMapping(mapping);
-    types = value2.split(",");
+    types = parseList(value2, "fromTypes", TYPE_PATTERN);
     fromTable = mapping.map.from.references.split("/")[mapping.map.from.references.split("/").length - 1];
     sql = select.text.indexOf("count") !== -1 ? `select count(distinct ${table}.*)` : `select distinct ${table}.*`;
     sql += ` from ${fromCondition} JOIN ${fromTable} c on c.key = ${table}.from `;
@@ -3871,7 +3898,7 @@ function toTypesFilter(value2, select, _key, _database, _doCount, mapping, _urlP
     whereCondition = fromCondition.split("where")[1];
     fromCondition = fromCondition.split("where")[0];
     const table = tableFromMapping(mapping);
-    types = value2.split(",");
+    types = parseList(value2, "toTypes", TYPE_PATTERN);
     toTable = mapping.map.to.references.split("/")[mapping.map.to.references.split("/").length - 1];
     sql = select.text.indexOf("count") !== -1 ? `select count(distinct ${table}.*)` : `select distinct ${table}.*`;
     sql += ` FROM ${fromCondition} JOIN ${toTable} c2 on c2.key = ${table}.to `;
@@ -3883,14 +3910,14 @@ function toTypesFilter(value2, select, _key, _database, _doCount, mapping, _urlP
 function fromsFilter(value2, select, _key, _database, _doCount, mapping, _urlParameters) {
   if (value2) {
     const table = tableFromMapping(mapping);
-    const froms = value2.split(",").map((val) => val.split("/")[val.split("/").length - 1]);
+    const froms = parseKeyList(value2, "froms");
     select.sql(` AND ${table}.from in (`).array(froms).sql(")");
   }
 }
 function tosFilter(value2, select, _key, _database, _doCount, mapping, _urlParameters) {
   if (value2) {
     const table = tableFromMapping(mapping);
-    const tos = value2.split(",").map((val) => val.split("/")[val.split("/").length - 1]);
+    const tos = parseKeyList(value2, "tos");
     select.sql(` AND ${table}.to in (`).array(tos).sql(")");
   }
 }
