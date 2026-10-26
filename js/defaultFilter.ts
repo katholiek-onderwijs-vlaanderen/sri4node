@@ -6,11 +6,9 @@ import {
   TPreparedSql,
   TResolvedSriConfig,
   TResourceDefinition,
-  TSriConfig,
 } from "./typeDefinitions";
 import { IClient } from "pg-promise/typescript/pg-subset";
 import { ParsedUrlQuery } from "querystring";
-import { integer } from "./schemaUtils";
 
 type TParsedParam = {
   key: string;
@@ -309,6 +307,27 @@ function toEscapedStringLiteral(s: string): string {
   return `E'${s.replace(/\\/g, "\\\\").replace(/'/g, "''")}'`;
 }
 
+function validateJsonPath(path: string, key: string): string[] {
+  // allowed characters in a json property name used in a filter path
+  const JSON_PATH_SEGMENT = /^[A-Za-z0-9_$@-]+$/;
+
+  const parts = path.split(".");
+  const invalid = parts.slice(1).filter((p) => !JSON_PATH_SEGMENT.test(p));
+  if (parts.length < 2 || invalid.length > 0) {
+    throw new SriError({
+      status: 400,
+      errors: [
+        {
+          code: "invalid.json.path",
+          parameter: key,
+          message: `Invalid json path '${path}'. Only [A-Za-z0-9_$@-] are allowed in property names.`,
+        },
+      ],
+    });
+  }
+  return parts;
+}
+
 function filterJson(
   select: TPreparedSql,
   filter: TParsedParam,
@@ -330,13 +349,12 @@ function filterJson(
       ],
     });
   } else {
-    let jsonKey = "";
-    path.split(".").forEach((part) => {
-      if (jsonKey === "") {
-        jsonKey = `"${part}"`;
-      } else {
-        jsonKey = `(${jsonKey})::json->>${toEscapedStringLiteral(part)}`;
-      }
+    const [column, ...props] = validateJsonPath(path, filter.key);
+    // column is already validated against the informationSchema (filter.key)
+    let jsonKey = `"${column}"`;
+    props.forEach((part) => {
+      // escaping stays as a second line of defense
+      jsonKey = `(${jsonKey})::json->>${toEscapedStringLiteral(part)}`;
     });
     jsonKey = `(${jsonKey})`;
 
@@ -627,4 +645,4 @@ function defaultFilter(
   }
 }
 
-export { defaultFilter };
+export { defaultFilter, toEscapedStringLiteral };
