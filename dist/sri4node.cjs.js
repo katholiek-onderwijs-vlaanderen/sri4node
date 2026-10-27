@@ -3840,7 +3840,7 @@ __export(relationsFilter_exports, {
   toTypes: () => toTypesFilter,
   tos: () => tosFilter
 });
-var TYPE_PATTERN = /^[A-Za-z0-9_-]+$/;
+var TYPE_PATTERN = /^[^\s,\u0000-\u001f]+$/;
 var KEY_PATTERN = /^[A-Za-z0-9_-]+$/;
 function parseList(value2, parameter, pattern) {
   const items = value2.split(",").map((v) => v.trim());

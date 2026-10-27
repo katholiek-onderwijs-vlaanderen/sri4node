@@ -5,7 +5,10 @@ import { TPreparedSql, TResourceDefinition } from "./typeDefinitions";
 import { ParsedUrlQuery } from "querystring";
 import { SriError } from "./typeDefinitions";
 
-const TYPE_PATTERN = /^[A-Za-z0-9_-]+$/;
+// Values are passed as bind parameters, so this check is NOT a security measure:
+// it only rejects obviously invalid input (empty values, whitespace, control chars).
+// Keep it permissive to stay backwards compatible (e.g. 'request.v2').
+const TYPE_PATTERN = /^[^\s,\u0000-\u001f]+$/;
 const KEY_PATTERN = /^[A-Za-z0-9_-]+$/; // or a strict uuid regex if all keys are uuids
 
 /**
