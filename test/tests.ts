@@ -201,6 +201,8 @@ describe("Sri4node SERVER TESTS", function () {
   runTestIfNeeded("./defaultFilter/testDefaultFilterOverlaps.ts", [httpClient]);
   runTestIfNeeded("./defaultFilter/testDefaultFilterQ.ts", [httpClient]);
   runTestIfNeeded("./defaultFilter/testDefaultFilterRegEx.ts", [httpClient]);
+  runTestIfNeeded("./defaultFilter/testDefaultFilterJson.ts", [httpClient]);
+  runTestIfNeeded("./defaultFilter/testEscapedStringLiteral.ts", [testContext]);
 
   runTestIfNeeded("./relationsFilter/testRelationsFilterFromTypes.ts", [httpClient]);
   runTestIfNeeded("./relationsFilter/testRelationsFilterToTypes.ts", [httpClient]);
