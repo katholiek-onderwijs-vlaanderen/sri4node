@@ -308,11 +308,14 @@ function toEscapedStringLiteral(s: string): string {
 }
 
 function validateJsonPath(path: string, key: string): string[] {
-  // allowed characters in a json property name used in a filter path
-  const JSON_PATH_SEGMENT = /^[A-Za-z0-9_$@-]+$/;
+  // Security is provided by toEscapedStringLiteral(); this check only rejects input
+  // that can never be a sensible property name. Keep it permissive for backwards
+  // compatibility (spaces, unicode, ... are valid json keys).
+  // Note: a '.' can never be part of a key, because it is the path separator.
+  const INVALID_JSON_PATH_SEGMENT = /['\\\u0000-\u001f\u007f]/;
 
   const parts = path.split(".");
-  const invalid = parts.slice(1).filter((p) => !JSON_PATH_SEGMENT.test(p));
+  const invalid = parts.slice(1).filter((p) => p.length === 0 || INVALID_JSON_PATH_SEGMENT.test(p));
   if (parts.length < 2 || invalid.length > 0) {
     throw new SriError({
       status: 400,
@@ -320,7 +323,7 @@ function validateJsonPath(path: string, key: string): string[] {
         {
           code: "invalid.json.path",
           parameter: key,
-          message: `Invalid json path '${path}'. Only [A-Za-z0-9_$@-] are allowed in property names.`,
+          message: `Invalid json path '${path}'. Property names must be non-empty and may not contain quotes, backslashes or control characters.`,
         },
       ],
     });

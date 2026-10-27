@@ -2340,9 +2340,9 @@ function toEscapedStringLiteral(s) {
   return `E'${s.replace(/\\/g, "\\\\").replace(/'/g, "''")}'`;
 }
 function validateJsonPath(path2, key) {
-  const JSON_PATH_SEGMENT = /^[A-Za-z0-9_$@-]+$/;
+  const INVALID_JSON_PATH_SEGMENT = /['\\\u0000-\u001f\u007f]/;
   const parts = path2.split(".");
-  const invalid = parts.slice(1).filter((p) => !JSON_PATH_SEGMENT.test(p));
+  const invalid = parts.slice(1).filter((p) => p.length === 0 || INVALID_JSON_PATH_SEGMENT.test(p));
   if (parts.length < 2 || invalid.length > 0) {
     throw new SriError({
       status: 400,
@@ -2350,7 +2350,7 @@ function validateJsonPath(path2, key) {
         {
           code: "invalid.json.path",
           parameter: key,
-          message: `Invalid json path '${path2}'. Only [A-Za-z0-9_$@-] are allowed in property names.`
+          message: `Invalid json path '${path2}'. Property names must be non-empty and may not contain quotes, backslashes or control characters.`
         }
       ]
     });
