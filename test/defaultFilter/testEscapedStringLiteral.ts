@@ -32,7 +32,7 @@ module.exports = function (testContext: { sriServerInstance: null | TSriServerIn
     [false, true].forEach((scs) => {
       it(`is independent of standard_conforming_strings=${scs ? "on" : "off"}`, async () => {
         const db = testContext.sriServerInstance!.db;
-        await db.task(async (t) => {
+        await db.tx(async (t) => {
           await t.none(`SET LOCAL standard_conforming_strings = ${scs ? "on" : "off"}`);
           for (const s of payloads) {
             const row = await t.one(`SELECT ${toEscapedStringLiteral(s)} AS v`);
