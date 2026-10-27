@@ -20,6 +20,7 @@ import httpContext3 from "express-http-context";
 import shortid from "shortid";
 
 // js/common.ts
+import { URL } from "url";
 import pgPromise from "pg-promise";
 import monitor from "pg-monitor";
 import { randomUUID as uuidv4 } from "crypto";
@@ -753,8 +754,33 @@ async function pgConnect(sri4nodeConfig) {
     // 4 hours
     ...sri4nodeConfig.databaseConnectionParameters
   };
-  console.log(`Using database connection object : [${JSON.stringify(cn)}]`);
+  console.log(
+    `Using database connection object : [${JSON.stringify(maskDatabaseConnectionParameters(cn))}]`
+  );
   return pgp(cn);
+}
+function maskDatabaseConnectionParameters(cn) {
+  const masked = { ...cn };
+  if (masked.password !== void 0) {
+    masked.password = "***";
+  }
+  if (typeof masked.connectionString === "string") {
+    masked.connectionString = maskConnectionString(masked.connectionString);
+  }
+  return masked;
+}
+function maskConnectionString(connectionString) {
+  let url5;
+  try {
+    url5 = new URL(connectionString);
+  } catch {
+    return "***";
+  }
+  if (url5.password !== "") {
+    url5.password = "***";
+  }
+  [...url5.searchParams.keys()].filter((key) => /password/i.test(key)).forEach((key) => url5.searchParams.set(key, "***"));
+  return url5.toString();
 }
 async function pgExec(db, query, sriRequest) {
   const { sql, values } = query.toParameterizedSql();

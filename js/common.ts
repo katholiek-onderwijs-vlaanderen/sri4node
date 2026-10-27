@@ -1026,9 +1026,55 @@ async function pgConnect(sri4nodeConfig: TSriConfig) {
     ...sri4nodeConfig.databaseConnectionParameters,
   };
 
-  console.log(`Using database connection object : [${JSON.stringify(cn)}]`);
+  console.log(
+    `Using database connection object : [${JSON.stringify(maskDatabaseConnectionParameters(cn))}]`,
+  );
 
   return pgp(cn);
+}
+
+/**
+ * Returns a copy of the database connection parameters that is safe to log:
+ * the password (both the property and the one inside the connection string) is masked.
+ *
+ * @param cn the database connection parameters
+ * @returns a copy of cn without the password
+ */
+function maskDatabaseConnectionParameters(
+  cn: IExtendedDatabaseConnectionParameters,
+): IExtendedDatabaseConnectionParameters {
+  const masked = { ...cn };
+  if (masked.password !== undefined) {
+    masked.password = "***";
+  }
+  if (typeof masked.connectionString === "string") {
+    masked.connectionString = maskConnectionString(masked.connectionString);
+  }
+  return masked;
+}
+
+/**
+ * Parse the connection string as an url (like pg does) instead of using regexes, so things like
+ * an '@' inside the password or an url-encoded 'password' parameter name are handled correctly.
+ *
+ * @param connectionString
+ * @returns the connection string with the password (in the url and in the parameters) masked,
+ *  or completely masked if it can not be parsed
+ */
+function maskConnectionString(connectionString: string): string {
+  let url: URL;
+  try {
+    url = new URL(connectionString);
+  } catch {
+    return "***";
+  }
+  if (url.password !== "") {
+    url.password = "***";
+  }
+  [...url.searchParams.keys()]
+    .filter((key) => /password/i.test(key))
+    .forEach((key) => url.searchParams.set(key, "***"));
+  return url.toString();
 }
 
 /**
@@ -1714,6 +1760,7 @@ export {
   transformRowToObject,
   pgInit,
   pgConnect,
+  maskDatabaseConnectionParameters,
   pgExec,
   pgResult,
   createPreparedStatement,

@@ -26,6 +26,7 @@ cfr. [keepachangelog.com](https://keepachangelog.com/en/1.1.0/)
 - defaultFilter: escape the property names of a json path filter (`?jsonColumn.some.property=...`), they were put inside the sql without escaping (sql injection)
 - relationsFilter: pass the values of `fromTypes` and `toTypes` as sql parameters instead of pasting them into the sql (sql injection)
 - PATCH: when a patch could not be applied, the error returned to the client contained the complete stored resource (before any security check was done), now only the name, index and operation of the failing patch are returned
+- the database password (as property or inside the connection string) is masked when the database connection object is logged at startup
 
 ## version 2.3.45 (12-10-2026)
 
