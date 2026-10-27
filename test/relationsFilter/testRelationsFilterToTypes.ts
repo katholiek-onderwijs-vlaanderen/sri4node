@@ -19,6 +19,12 @@ module.exports = function (httpClient: THttpClient) {
         assert.equal(response.status, 200);
         assert.equal(response.body.results.length, 0);
       });
+
+      it("should treat quotes in the types as part of the value", async () => {
+        const types = encodeURIComponent("request') OR ('a'='a");
+        const response = await httpClient.get({ path: `/relations?toTypes=${types}` });
+        assert.equal(response.status, 400);
+      });
     });
   });
 };

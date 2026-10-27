@@ -24,6 +24,7 @@ cfr. [keepachangelog.com](https://keepachangelog.com/en/1.1.0/)
 ### Security
 
 - defaultFilter: escape the property names of a json path filter (`?jsonColumn.some.property=...`), they were put inside the sql without escaping (sql injection)
+- relationsFilter: pass the values of `fromTypes` and `toTypes` as sql parameters instead of pasting them into the sql (sql injection)
 
 ## version 2.3.45 (12-10-2026)
 
