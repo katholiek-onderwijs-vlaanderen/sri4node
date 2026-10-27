@@ -3330,7 +3330,13 @@ async function preparePatchInsideTransaction(phaseSyncer, tx, sriRequest, mappin
   } catch (e) {
     throw new SriError({
       status: 400,
-      errors: [{ code: "patch.invalid", msg: "The patch could not be applied.", error: e }]
+      errors: [
+        {
+          code: "patch.invalid",
+          msg: "The patch could not be applied.",
+          error: { name: e?.name, index: e?.index, operation: e?.operation }
+        }
+      ]
     });
   }
   return preparePutInsideTransaction(phaseSyncer, tx, sriRequest, mapping, result);
