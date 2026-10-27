@@ -3,6 +3,7 @@ import * as Sri4Node from "../../index";
 
 module.exports = function (sri4node: typeof Sri4Node) {
   const $s = sri4node.schemaUtils;
+  const $q = sri4node.queryUtils;
   const r: TResourceDefinition = {
     type: "/jsonb",
     metaType: "SRI4NODE_JSONB",
@@ -33,6 +34,9 @@ module.exports = function (sri4node: typeof Sri4Node) {
       key: {},
       details: {},
       foo: {},
+    },
+    query: {
+      defaultFilter: $q.defaultFilter,
     },
   };
   return r;

@@ -2297,6 +2297,27 @@ function filterBoolean(select, filter, value2, _mapping, _baseType, _field) {
     select.sql(`"${filter.key}" = `).param(value2);
   }
 }
+function toEscapedStringLiteral(s) {
+  return `E'${s.replace(/\\/g, "\\\\").replace(/'/g, "''")}'`;
+}
+function validateJsonPath(path2, key) {
+  const INVALID_JSON_PATH_SEGMENT = /['\\\u0000-\u001f\u007f]/;
+  const parts = path2.split(".");
+  const invalid = parts.slice(1).filter((p) => p.length === 0 || INVALID_JSON_PATH_SEGMENT.test(p));
+  if (parts.length < 2 || invalid.length > 0) {
+    throw new SriError({
+      status: 400,
+      errors: [
+        {
+          code: "invalid.json.path",
+          parameter: key,
+          message: `Invalid json path '${path2}'. Property names must be non-empty and may not contain quotes, backslashes or control characters.`
+        }
+      ]
+    });
+  }
+  return parts;
+}
 function filterJson(select, filter, value2, mapping, _baseType, _field) {
   const { path: path2 } = filter;
   if (path2 == null) {
@@ -2311,13 +2332,10 @@ function filterJson(select, filter, value2, mapping, _baseType, _field) {
       ]
     });
   } else {
-    let jsonKey = "";
-    path2.split(".").forEach((part) => {
-      if (jsonKey === "") {
-        jsonKey = `"${part}"`;
-      } else {
-        jsonKey = `(${jsonKey})::json->>'${part}'`;
-      }
+    const [column, ...props] = validateJsonPath(path2, filter.key);
+    let jsonKey = `"${column}"`;
+    props.forEach((part) => {
+      jsonKey = `(${jsonKey})::json->>${toEscapedStringLiteral(part)}`;
     });
     jsonKey = `(${jsonKey})`;
     const not = filter.postfix === "Not";
