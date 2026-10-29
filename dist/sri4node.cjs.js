@@ -1411,6 +1411,8 @@ async function phaseSyncedSettle(jobList, { concurrency, beforePhaseHooks } = {}
       if (jobsToWake.length > 0) {
         const hooks = beforePhaseHooks || [];
         let hookIdx = 0;
+        const failedJobErrors = [];
+        const sendFailedJobErrors = () => failedJobErrors.forEach(([job, err]) => job.jobEmitter.queue("sriError", err));
         while (hookIdx < hooks.length) {
           try {
             await applyHooks(
@@ -1425,6 +1427,7 @@ async function phaseSyncedSettle(jobList, { concurrency, beforePhaseHooks } = {}
           } catch (err) {
             const failedJob = err.sriRequestID ? sriRequestIDToPhaseSyncerMap.get(err.sriRequestID) : void 0;
             if (failedJob === void 0 || !pendingJobs.has(failedJob.id)) {
+              sendFailedJobErrors();
               pendingJobs.forEach(
                 (id) => jobMap.get(id)?.jobEmitter.queue(
                   "sriError",
@@ -1433,15 +1436,17 @@ async function phaseSyncedSettle(jobList, { concurrency, beforePhaseHooks } = {}
               );
               return;
             }
-            failedJob.jobEmitter.queue("sriError", err);
             if (getParentSriRequestFromRequestMap(sriRequestMap).readOnly !== true) {
+              failedJob.jobEmitter.queue("sriError", err);
               return;
             }
+            failedJobErrors.push([failedJob, err]);
             pendingJobs.delete(failedJob.id);
             jobsToWake = jobsToWake.filter((id) => id !== failedJob.id);
             queuedJobs.delete(failedJob.id);
           }
         }
+        sendFailedJobErrors();
       }
       jobsToWake.forEach((id) => {
         const job = jobMap.get(id);
@@ -1453,8 +1458,9 @@ async function phaseSyncedSettle(jobList, { concurrency, beforePhaseHooks } = {}
         }
       });
     };
+    const hasFreeSlot = () => phasePendingJobs.size - queuedJobs.size < (concurrency || 1);
     const startQueuedJob = () => {
-      if (phasePendingJobs.size - queuedJobs.size > (concurrency || 1)) {
+      if (!hasFreeSlot()) {
         error(
           "ERROR: PhaseSyncer: unexpected startQueuedJob() call while max number of concurrent jobs is still running ! -> NOT starting queued job"
         );
@@ -1532,13 +1538,7 @@ ERROR: ${err} - ${JSON.stringify(err)}
         pendingJobs.delete(id);
         queuedJobs.delete(id);
         phasePendingJobs.delete(id);
-        if (getParentSriRequestFromRequestMap(sriRequestMap).readOnly === true) {
-          if (phasePendingJobs.size === 0) {
-            await startNewPhase();
-          } else {
-            startQueuedJob();
-          }
-        } else if (!failureHasBeenBroadcasted) {
+        if (getParentSriRequestFromRequestMap(sriRequestMap).readOnly !== true && !failureHasBeenBroadcasted) {
           const parent = getParentSriRequestFromRequestMap(sriRequestMap);
           failureHasBeenBroadcasted = true;
           await (0, import_p_map2.default)(pendingJobs, async (id2) => {
@@ -1563,8 +1563,8 @@ ERROR: ${err} - ${JSON.stringify(err)}
         }
         if (phasePendingJobs.size === 0) {
           await startNewPhase();
-        } else {
-          await startQueuedJob();
+        } else if (hasFreeSlot()) {
+          startQueuedJob();
         }
       })
     );
@@ -2392,6 +2392,24 @@ function filterBoolean(select, filter, value2, _mapping, _baseType, _field) {
 function toEscapedStringLiteral(s) {
   return `E'${s.replace(/\\/g, "\\\\").replace(/'/g, "''")}'`;
 }
+function validateJsonPath(path2, key) {
+  const INVALID_JSON_PATH_SEGMENT = /['\\\u0000-\u001f\u007f]/;
+  const parts = path2.split(".");
+  const invalid = parts.slice(1).filter((p) => p.length === 0 || INVALID_JSON_PATH_SEGMENT.test(p));
+  if (parts.length < 2 || invalid.length > 0) {
+    throw new SriError({
+      status: 400,
+      errors: [
+        {
+          code: "invalid.json.path",
+          parameter: key,
+          message: `Invalid json path '${path2}'. Property names must be non-empty and may not contain quotes, backslashes or control characters.`
+        }
+      ]
+    });
+  }
+  return parts;
+}
 function filterJson(select, filter, value2, mapping, _baseType, _field) {
   const { path: path2 } = filter;
   if (path2 == null) {
@@ -2406,13 +2424,10 @@ function filterJson(select, filter, value2, mapping, _baseType, _field) {
       ]
     });
   } else {
-    let jsonKey = "";
-    path2.split(".").forEach((part) => {
-      if (jsonKey === "") {
-        jsonKey = `"${part}"`;
-      } else {
-        jsonKey = `(${jsonKey})::json->>${toEscapedStringLiteral(part)}`;
-      }
+    const [column, ...props] = validateJsonPath(path2, filter.key);
+    let jsonKey = `"${column}"`;
+    props.forEach((part) => {
+      jsonKey = `(${jsonKey})::json->>${toEscapedStringLiteral(part)}`;
     });
     jsonKey = `(${jsonKey})`;
     const not = filter.postfix === "Not";
@@ -3897,6 +3912,33 @@ __export(relationsFilter_exports, {
   toTypes: () => toTypesFilter,
   tos: () => tosFilter
 });
+var TYPE_PATTERN = /^[^\s,\u0000-\u001f]+$/;
+var KEY_PATTERN = /^[A-Za-z0-9_-]+$/;
+function parseList(value2, parameter, pattern) {
+  const items = value2.split(",").map((v) => v.trim());
+  const invalid = items.filter((v) => !pattern.test(v));
+  if (invalid.length > 0) {
+    throw new SriError({
+      status: 400,
+      errors: [
+        {
+          code: "invalid.query.parameter",
+          parameter,
+          value: invalid,
+          message: `Invalid value(s) for '${parameter}': only ${pattern.source} is allowed.`
+        }
+      ]
+    });
+  }
+  return items;
+}
+function parseKeyList(value2, parameter) {
+  return parseList(
+    value2.split(",").map((v) => v.split("/").pop() ?? "").join(","),
+    parameter,
+    KEY_PATTERN
+  );
+}
 function fromTypesFilter(value2, select, _key, _database, _doCount, mapping, _urlParameters) {
   let sql;
   let fromCondition;
@@ -3908,7 +3950,7 @@ function fromTypesFilter(value2, select, _key, _database, _doCount, mapping, _ur
     whereCondition = fromCondition.split("where")[1];
     fromCondition = fromCondition.split("where")[0];
     const table = tableFromMapping(mapping);
-    types = value2.split(",");
+    types = parseList(value2, "fromTypes", TYPE_PATTERN);
     fromTable = mapping.map.from.references.split("/")[mapping.map.from.references.split("/").length - 1];
     sql = select.text.indexOf("count") !== -1 ? `select count(distinct ${table}.*)` : `select distinct ${table}.*`;
     sql += ` from ${fromCondition} JOIN ${fromTable} c on c.key = ${table}.from `;
@@ -3928,7 +3970,7 @@ function toTypesFilter(value2, select, _key, _database, _doCount, mapping, _urlP
     whereCondition = fromCondition.split("where")[1];
     fromCondition = fromCondition.split("where")[0];
     const table = tableFromMapping(mapping);
-    types = value2.split(",");
+    types = parseList(value2, "toTypes", TYPE_PATTERN);
     toTable = mapping.map.to.references.split("/")[mapping.map.to.references.split("/").length - 1];
     sql = select.text.indexOf("count") !== -1 ? `select count(distinct ${table}.*)` : `select distinct ${table}.*`;
     sql += ` FROM ${fromCondition} JOIN ${toTable} c2 on c2.key = ${table}.to `;
@@ -3940,14 +3982,14 @@ function toTypesFilter(value2, select, _key, _database, _doCount, mapping, _urlP
 function fromsFilter(value2, select, _key, _database, _doCount, mapping, _urlParameters) {
   if (value2) {
     const table = tableFromMapping(mapping);
-    const froms = value2.split(",").map((val) => val.split("/")[val.split("/").length - 1]);
+    const froms = parseKeyList(value2, "froms");
     select.sql(` AND ${table}.from in (`).array(froms).sql(")");
   }
 }
 function tosFilter(value2, select, _key, _database, _doCount, mapping, _urlParameters) {
   if (value2) {
     const table = tableFromMapping(mapping);
-    const tos = value2.split(",").map((val) => val.split("/")[val.split("/").length - 1]);
+    const tos = parseKeyList(value2, "tos");
     select.sql(` AND ${table}.to in (`).array(tos).sql(")");
   }
 }

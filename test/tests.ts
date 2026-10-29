@@ -97,6 +97,7 @@ before(async () => {
 describe("Sri4node PURE UNIT TESTS", () => {
   runTestIfNeeded("./common/test_hrefToNormalizedUrl.ts");
   runTestIfNeeded("./common/test_maskDatabaseConnectionParameters.ts");
+  runTestIfNeeded("./common/test_phaseSyncedSettle.ts");
 });
 
 describe("Sri4node VALIDATION AT STARTUP TESTS", function () {
@@ -201,6 +202,8 @@ describe("Sri4node SERVER TESTS", function () {
   runTestIfNeeded("./defaultFilter/testDefaultFilterOverlaps.ts", [httpClient]);
   runTestIfNeeded("./defaultFilter/testDefaultFilterQ.ts", [httpClient]);
   runTestIfNeeded("./defaultFilter/testDefaultFilterRegEx.ts", [httpClient]);
+  runTestIfNeeded("./defaultFilter/testDefaultFilterJson.ts", [httpClient]);
+  runTestIfNeeded("./defaultFilter/testEscapedStringLiteral.ts", [testContext]);
 
   runTestIfNeeded("./relationsFilter/testRelationsFilterFromTypes.ts", [httpClient]);
   runTestIfNeeded("./relationsFilter/testRelationsFilterToTypes.ts", [httpClient]);
