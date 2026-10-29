@@ -211,7 +211,7 @@ module.exports = function (sri4node: typeof Sri4Node) {
         routePostfix: "/simpleLike",
         httpMethods: ["GET"],
         alterMapping: (mapping) => {
-          (mapping.transformResponse = [
+          ((mapping.transformResponse = [
             async function (tx, sriRequest, result) {
               // just a very basic query to test if we can speak with the database
               const qResult = await tx.query("SELECT 1 AS foo;");
@@ -229,7 +229,7 @@ module.exports = function (sri4node: typeof Sri4Node) {
               result.body = simple;
             },
           ]),
-            (mapping.afterRead = [checkMe]);
+            (mapping.afterRead = [checkMe]));
         },
       },
       {
@@ -308,6 +308,9 @@ module.exports = function (sri4node: typeof Sri4Node) {
           if (sriRequest.busBoy !== undefined) {
             sriRequest.busBoy.on("file", async (fieldname, file, info) => {
               const { filename, encoding, mimeType } = info;
+              // busboy events are triggered by the incoming data on the socket, outside the request
+              // (used in testLogging to check that the request id is still known here)
+              sri4node.debug("mocha", `upStream received file ${filename}`);
               console.log(
                 `File [${fieldname}]: filename: ${filename}, encoding: ${encoding}, mimetype: ${mimeType}`,
               );

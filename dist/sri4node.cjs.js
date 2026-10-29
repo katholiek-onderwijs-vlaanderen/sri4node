@@ -55,7 +55,6 @@ var import_p_map8 = __toESM(require("p-map"));
 var import_busboy = __toESM(require("busboy"));
 var import_events4 = __toESM(require("events"));
 var import_p_event4 = __toESM(require("p-event"));
-var import_express_http_context3 = __toESM(require("express-http-context"));
 var import_shortid = __toESM(require("shortid"));
 var import_crypto3 = require("crypto");
 
@@ -312,7 +311,28 @@ var import_events = __toESM(require("events"));
 var import_p_event = __toESM(require("p-event"));
 var import_path = __toESM(require("path"));
 var import_peggy2 = __toESM(require("peggy"));
-var import_express_http_context = __toESM(require("express-http-context"));
+
+// js/requestContext.ts
+var import_async_hooks = require("async_hooks");
+var STORAGE_KEY = /* @__PURE__ */ Symbol.for("sri4node.requestContextStorage");
+var g = globalThis;
+if (!g[STORAGE_KEY]) {
+  g[STORAGE_KEY] = new import_async_hooks.AsyncLocalStorage();
+}
+var requestContextStorage = g[STORAGE_KEY];
+function bindEmitterToContext(emitter, context2) {
+  const originalEmit = emitter.emit;
+  emitter.emit = function(...args) {
+    return requestContextStorage.run(context2, () => originalEmit.apply(this, args));
+  };
+}
+function runInRequestContext(context2, emitters, fun) {
+  emitters.forEach((emitter) => bindEmitterToContext(emitter, context2));
+  return requestContextStorage.run(context2, fun);
+}
+function getReqId() {
+  return requestContextStorage.getStore()?.reqId;
+}
 
 // js/express-middleware-timer.ts
 var express_middleware_timer_exports = {};
@@ -405,9 +425,9 @@ function init(reporter) {
 // js/consoleProxy.ts
 var ORIGINAL_KEY = /* @__PURE__ */ Symbol.for("sri4node.originalConsole");
 var PROXIED_KEY = /* @__PURE__ */ Symbol.for("sri4node.consoleProxied");
-var g = globalThis;
-if (!g[ORIGINAL_KEY]) {
-  g[ORIGINAL_KEY] = {
+var g2 = globalThis;
+if (!g2[ORIGINAL_KEY]) {
+  g2[ORIGINAL_KEY] = {
     log: console.log.bind(console),
     error: console.error.bind(console),
     warn: console.warn.bind(console),
@@ -415,15 +435,15 @@ if (!g[ORIGINAL_KEY]) {
     debug: console.debug.bind(console)
   };
 }
-var originalConsole = g[ORIGINAL_KEY];
+var originalConsole = g2[ORIGINAL_KEY];
 function getTimestamp() {
   return (/* @__PURE__ */ new Date()).toISOString();
 }
 function initializeConsoleProxy() {
-  if (g[PROXIED_KEY]) {
+  if (g2[PROXIED_KEY]) {
     return;
   }
-  g[PROXIED_KEY] = true;
+  g2[PROXIED_KEY] = true;
   Object.keys(originalConsole).forEach((method) => {
     console[method] = (...args) => originalConsole[method](getTimestamp(), ...args);
   });
@@ -453,7 +473,7 @@ function logToJson(level, channel, reqId, message) {
 }
 var debugAnyChannelAllowed = (channel, output) => {
   if (isLogChannelEnabled(channel)) {
-    const reqId = import_express_http_context.default.get("reqId");
+    const reqId = getReqId();
     let logLine;
     if (global.sri4node_configuration?.logdebug.json) {
       logLine = logToJson("info", channel, reqId, typeof output === "function" ? output() : output);
@@ -479,7 +499,7 @@ var debug = (channel, output) => {
   debugAnyChannelAllowed(channel, output);
 };
 var error = function(...args) {
-  const reqId = import_express_http_context.default.get("reqId");
+  const reqId = getReqId();
   if (reqId) {
     console.error(`[reqId:${reqId}]`, ...args);
   } else {
@@ -556,7 +576,10 @@ but please specify the preferred channels for which logging is requested.
   return tempLogDebug;
 }
 function handleRequestDebugLog(status) {
-  const reqId = import_express_http_context.default.get("reqId");
+  const reqId = getReqId();
+  if (reqId === void 0) {
+    return;
+  }
   if (global.sri4node_configuration.logdebug.statuses && global.sri4node_configuration.logdebug.statuses.has(status)) {
     logBuffer[reqId]?.forEach((e) => {
       if (global.sri4node_configuration.logdebug.json) {
@@ -1268,7 +1291,6 @@ var import_url3 = __toESM(require("url"));
 var import_JSONStream = __toESM(require("JSONStream"));
 var import_events3 = __toESM(require("events"));
 var import_p_event3 = __toESM(require("p-event"));
-var import_express_http_context2 = __toESM(require("express-http-context"));
 
 // js/hooks.ts
 var import_p_map = __toESM(require("p-map"));
@@ -2001,7 +2023,7 @@ var batchOperationStreaming = async (sriRequest, internalUtils) => {
       });
     };
     if (sriRequest.setHeader) {
-      const reqId = import_express_http_context2.default.get("reqId");
+      const reqId = getReqId();
       if (reqId !== void 0) {
         sriRequest.setHeader("vsko-req-id", reqId);
       }
@@ -4668,7 +4690,7 @@ var expressWrapper = (func, sriConfig, mapping, isStreamingRequest, isBatchReque
     } else {
       readOnly = readOnly0;
     }
-    const reqId = import_express_http_context3.default.get("reqId");
+    const reqId = getReqId();
     if (reqId !== void 0) {
       resp.set("vsko-req-id", reqId);
     } else {
@@ -4834,7 +4856,7 @@ var expressWrapper = (func, sriConfig, mapping, isStreamingRequest, isBatchReque
       }
     } else if (err instanceof SriError || err?.__proto__?.constructor?.name === "SriError") {
       if (err.status > 0) {
-        const reqId = import_express_http_context3.default.get("reqId");
+        const reqId = getReqId();
         if (reqId !== void 0) {
           err.body.vskoReqId = reqId;
           err.headers["vsko-req-id"] = reqId;
@@ -5221,10 +5243,7 @@ async function configure(app, sriConfig) {
         res.status(200).json({ status: "READY", timestamp: (/* @__PURE__ */ new Date()).toISOString() });
       });
     });
-    app.use(import_express_http_context3.default.middleware);
     app.use((req, res, next) => {
-      import_express_http_context3.default.ns.bindEmitter(req);
-      import_express_http_context3.default.ns.bindEmitter(res);
       let reqId;
       if (req.headers["x-request-id"] !== void 0) {
         reqId = req.headers["x-request-id"];
@@ -5236,8 +5255,11 @@ async function configure(app, sriConfig) {
       if (resolvedSriConfig.id !== void 0) {
         reqId = `${resolvedSriConfig.id}#${reqId}`;
       }
-      import_express_http_context3.default.set("reqId", reqId);
-      next();
+      runInRequestContext(
+        { reqId: Array.isArray(reqId) ? reqId.join(",") : reqId },
+        [req, res],
+        () => next()
+      );
     });
     await (0, import_p_map8.default)(
       resolvedSriConfig.resources,

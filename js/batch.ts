@@ -5,7 +5,7 @@ import url from "url";
 import JSONStream from "JSONStream";
 import EventEmitter from "events";
 import pEvent from "p-event";
-import httpContext from "express-http-context";
+import { getReqId } from "./requestContext";
 import { IDatabase } from "pg-promise";
 
 import { applyHooks } from "./hooks";
@@ -517,7 +517,7 @@ const batchOperationStreaming: TSriRequestHandlerForBatch = async (
     };
 
     if (sriRequest.setHeader) {
-      const reqId = httpContext.get("reqId");
+      const reqId = getReqId();
       if (reqId !== undefined) {
         sriRequest.setHeader("vsko-req-id", reqId);
       }

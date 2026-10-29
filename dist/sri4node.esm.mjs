@@ -16,7 +16,6 @@ import pMap8 from "p-map";
 import busboy from "busboy";
 import EventEmitter3 from "events";
 import pEvent4 from "p-event";
-import httpContext3 from "express-http-context";
 import shortid from "shortid";
 import { createHash, timingSafeEqual } from "crypto";
 
@@ -273,7 +272,28 @@ import EventEmitter from "events";
 import pEvent from "p-event";
 import path from "path";
 import peggy2 from "peggy";
-import httpContext from "express-http-context";
+
+// js/requestContext.ts
+import { AsyncLocalStorage } from "async_hooks";
+var STORAGE_KEY = /* @__PURE__ */ Symbol.for("sri4node.requestContextStorage");
+var g = globalThis;
+if (!g[STORAGE_KEY]) {
+  g[STORAGE_KEY] = new AsyncLocalStorage();
+}
+var requestContextStorage = g[STORAGE_KEY];
+function bindEmitterToContext(emitter, context2) {
+  const originalEmit = emitter.emit;
+  emitter.emit = function(...args) {
+    return requestContextStorage.run(context2, () => originalEmit.apply(this, args));
+  };
+}
+function runInRequestContext(context2, emitters, fun) {
+  emitters.forEach((emitter) => bindEmitterToContext(emitter, context2));
+  return requestContextStorage.run(context2, fun);
+}
+function getReqId() {
+  return requestContextStorage.getStore()?.reqId;
+}
 
 // js/express-middleware-timer.ts
 var express_middleware_timer_exports = {};
@@ -366,9 +386,9 @@ function init(reporter) {
 // js/consoleProxy.ts
 var ORIGINAL_KEY = /* @__PURE__ */ Symbol.for("sri4node.originalConsole");
 var PROXIED_KEY = /* @__PURE__ */ Symbol.for("sri4node.consoleProxied");
-var g = globalThis;
-if (!g[ORIGINAL_KEY]) {
-  g[ORIGINAL_KEY] = {
+var g2 = globalThis;
+if (!g2[ORIGINAL_KEY]) {
+  g2[ORIGINAL_KEY] = {
     log: console.log.bind(console),
     error: console.error.bind(console),
     warn: console.warn.bind(console),
@@ -376,15 +396,15 @@ if (!g[ORIGINAL_KEY]) {
     debug: console.debug.bind(console)
   };
 }
-var originalConsole = g[ORIGINAL_KEY];
+var originalConsole = g2[ORIGINAL_KEY];
 function getTimestamp() {
   return (/* @__PURE__ */ new Date()).toISOString();
 }
 function initializeConsoleProxy() {
-  if (g[PROXIED_KEY]) {
+  if (g2[PROXIED_KEY]) {
     return;
   }
-  g[PROXIED_KEY] = true;
+  g2[PROXIED_KEY] = true;
   Object.keys(originalConsole).forEach((method) => {
     console[method] = (...args) => originalConsole[method](getTimestamp(), ...args);
   });
@@ -414,7 +434,7 @@ function logToJson(level, channel, reqId, message) {
 }
 var debugAnyChannelAllowed = (channel, output) => {
   if (isLogChannelEnabled(channel)) {
-    const reqId = httpContext.get("reqId");
+    const reqId = getReqId();
     let logLine;
     if (global.sri4node_configuration?.logdebug.json) {
       logLine = logToJson("info", channel, reqId, typeof output === "function" ? output() : output);
@@ -440,7 +460,7 @@ var debug = (channel, output) => {
   debugAnyChannelAllowed(channel, output);
 };
 var error = function(...args) {
-  const reqId = httpContext.get("reqId");
+  const reqId = getReqId();
   if (reqId) {
     console.error(`[reqId:${reqId}]`, ...args);
   } else {
@@ -517,7 +537,10 @@ but please specify the preferred channels for which logging is requested.
   return tempLogDebug;
 }
 function handleRequestDebugLog(status) {
-  const reqId = httpContext.get("reqId");
+  const reqId = getReqId();
+  if (reqId === void 0) {
+    return;
+  }
   if (global.sri4node_configuration.logdebug.statuses && global.sri4node_configuration.logdebug.statuses.has(status)) {
     logBuffer[reqId]?.forEach((e) => {
       if (global.sri4node_configuration.logdebug.json) {
@@ -1229,7 +1252,6 @@ import url3 from "url";
 import JSONStream from "JSONStream";
 import EventEmitter2 from "events";
 import pEvent3 from "p-event";
-import httpContext2 from "express-http-context";
 
 // js/hooks.ts
 import pMap from "p-map";
@@ -1962,7 +1984,7 @@ var batchOperationStreaming = async (sriRequest, internalUtils) => {
       });
     };
     if (sriRequest.setHeader) {
-      const reqId = httpContext2.get("reqId");
+      const reqId = getReqId();
       if (reqId !== void 0) {
         sriRequest.setHeader("vsko-req-id", reqId);
       }
@@ -4629,7 +4651,7 @@ var expressWrapper = (func, sriConfig, mapping, isStreamingRequest, isBatchReque
     } else {
       readOnly = readOnly0;
     }
-    const reqId = httpContext3.get("reqId");
+    const reqId = getReqId();
     if (reqId !== void 0) {
       resp.set("vsko-req-id", reqId);
     } else {
@@ -4795,7 +4817,7 @@ var expressWrapper = (func, sriConfig, mapping, isStreamingRequest, isBatchReque
       }
     } else if (err instanceof SriError || err?.__proto__?.constructor?.name === "SriError") {
       if (err.status > 0) {
-        const reqId = httpContext3.get("reqId");
+        const reqId = getReqId();
         if (reqId !== void 0) {
           err.body.vskoReqId = reqId;
           err.headers["vsko-req-id"] = reqId;
@@ -5182,10 +5204,7 @@ async function configure(app, sriConfig) {
         res.status(200).json({ status: "READY", timestamp: (/* @__PURE__ */ new Date()).toISOString() });
       });
     });
-    app.use(httpContext3.middleware);
     app.use((req, res, next) => {
-      httpContext3.ns.bindEmitter(req);
-      httpContext3.ns.bindEmitter(res);
       let reqId;
       if (req.headers["x-request-id"] !== void 0) {
         reqId = req.headers["x-request-id"];
@@ -5197,8 +5216,11 @@ async function configure(app, sriConfig) {
       if (resolvedSriConfig.id !== void 0) {
         reqId = `${resolvedSriConfig.id}#${reqId}`;
       }
-      httpContext3.set("reqId", reqId);
-      next();
+      runInRequestContext(
+        { reqId: Array.isArray(reqId) ? reqId.join(",") : reqId },
+        [req, res],
+        () => next()
+      );
     });
     await pMap8(
       resolvedSriConfig.resources,

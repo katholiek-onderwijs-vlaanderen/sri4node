@@ -98,6 +98,7 @@ describe("Sri4node PURE UNIT TESTS", () => {
   runTestIfNeeded("./common/test_hrefToNormalizedUrl.ts");
   runTestIfNeeded("./common/test_maskDatabaseConnectionParameters.ts");
   runTestIfNeeded("./common/test_overloadProtection.ts");
+  runTestIfNeeded("./common/test_requestContext.ts");
   runTestIfNeeded("./common/test_phaseSyncedSettle.ts");
 });
 
