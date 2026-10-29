@@ -852,20 +852,25 @@ module.exports = function (httpClient: THttpClient) {
     });
 
     it("read-only batch: an error in the global beforePhase in the phase that fetches the keys should not break the other requests", async () => {
+      // more requests than the batch concurrency (4), so some of them are queued
       const batch = [
         { href: "/cities/52074", verb: "GET" },
         { href: "/cities/100003", verb: "GET" }, // key 100003 is configured to throw an error 'foo' in that phase
         { href: "/cities/38002", verb: "GET" },
+        { href: "/cities/41002", verb: "GET" },
+        { href: "/cities/44001", verb: "GET" },
+        { href: "/cities/24001", verb: "GET" },
       ];
       const response = await httpClient.put({
         path: "/cities/batch",
         body: batch,
         auth: "sabine",
       });
-      assert.equal(response.body[0].status, 200);
-      assert.equal(response.body[1].status, 400);
+      assert.deepEqual(
+        response.body.map((r) => r.status),
+        [200, 400, 200, 200, 200, 200],
+      );
       assert.strictEqual(response.body[1].body.errors[0].code, "foo");
-      assert.equal(response.body[2].status, 200);
     });
 
     it("read-only batch: an error in the global beforePhase that is not linked to a request should be reported for every request", async () => {

@@ -14,23 +14,20 @@ module.exports = function (httpClient: THttpClient) {
         assert.equal(response.body.results[0].href, "/jsonb/10f00e9a-f953-488b-84fe-24b31ee9d504");
       });
 
-      it("should treat a quote in the json path as part of the property name", async () => {
-        // without escaping, this would end up as: (("foo")::json->>'x' OR 'a'='a') = ...
-        const jsonPath = encodeURIComponent("foo.x' OR 'a'='a");
+      it("should reject a quote in a json path property name", async () => {
+        const jsonPath = encodeURIComponent("foo.x')) IS NULL OR (('a");
         const response = await httpClient.get({
           path: `/jsonb?${jsonPath}=whatever`,
         });
-        assert.equal(response.status, 200);
-        assert.equal(response.body.results.length, 0);
+        assert.equal(response.status, 400);
       });
 
-      it("should treat a backslash in the json path as part of the property name", async () => {
-        const jsonPath = encodeURIComponent("foo.x\\' OR 'a'='a");
+      it("should reject a backslash in a json path property name", async () => {
+        const jsonPath = encodeURIComponent("foo.x\\')) IS NULL OR (('a");
         const response = await httpClient.get({
           path: `/jsonb?${jsonPath}=whatever`,
         });
-        assert.equal(response.status, 200);
-        assert.equal(response.body.results.length, 0);
+        assert.equal(response.status, 400);
       });
     });
   });
