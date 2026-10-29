@@ -18,6 +18,7 @@ import EventEmitter3 from "events";
 import pEvent4 from "p-event";
 import httpContext3 from "express-http-context";
 import shortid from "shortid";
+import { createHash, timingSafeEqual } from "crypto";
 
 // js/common.ts
 import { URL } from "url";
@@ -518,7 +519,7 @@ but please specify the preferred channels for which logging is requested.
 function handleRequestDebugLog(status) {
   const reqId = httpContext.get("reqId");
   if (global.sri4node_configuration.logdebug.statuses && global.sri4node_configuration.logdebug.statuses.has(status)) {
-    logBuffer[reqId].forEach((e) => {
+    logBuffer[reqId]?.forEach((e) => {
       if (global.sri4node_configuration.logdebug.json) {
         originalConsole.log(e);
       } else {
@@ -5094,18 +5095,35 @@ async function configure(app, sriConfig) {
       res.end();
     };
     app.get("/docs/static/:file", returnFileFromDocsStatic);
+    const checkLogRoutesSecret = (req, resp, next) => {
+      const secret = resolvedSriConfig.logRoutesSecret;
+      const sentSecret = req.get("x-sri4node-log-secret");
+      const hash = (x) => createHash("sha256").update(x).digest();
+      if (secret && sentSecret && timingSafeEqual(hash(secret), hash(sentSecret))) {
+        next();
+      } else {
+        resp.status(403).send([{ code: "forbidden", msg: "Forbidden" }]);
+      }
+    };
     app.put(
       "/log",
+      checkLogRoutesSecret,
       middlewareErrorWrapper((req, resp) => {
         const err = req.body;
         console.log("Client side error :");
-        err.stack.split("\n").forEach((line) => console.log(line));
+        if (typeof err?.stack === "string") {
+          err.stack.split("\n").forEach((line) => console.log(line));
+        }
         resp.end();
       })
     );
     app.get("/docs", middlewareErrorWrapper(getDocs));
     app.get("/resources", middlewareErrorWrapper(getResourcesOverview));
-    app.post("/setlogdebug", (req, resp, _next) => {
+    app.post("/setlogdebug", checkLogRoutesSecret, (req, resp, _next) => {
+      if (!req.is("application/json")) {
+        resp.status(415).send([{ code: "content.type.must.be.json" }]);
+        return;
+      }
       resolvedSriConfig.logdebug = createDebugLogConfigObject(req.body);
       resp.send("OK");
     });

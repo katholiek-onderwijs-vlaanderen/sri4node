@@ -50,12 +50,15 @@ logdebug: {
 }
 ```
 
-On a running sri4node instance the logdebug configuration can be altered with a POST call to `/setlogdebug` with the new logdebug configuration object as body.
+On a running sri4node instance the logdebug configuration can be altered with a POST call to `/setlogdebug` with the new logdebug configuration object as (json) body.
+
+This route (and `PUT /log`, which logs a client side error) is not protected by any security plugin, so it can only be used when `logRoutesSecret` is set in the sri4node configuration, and the same secret is sent in the `x-sri4node-log-secret` header. Without it, these routes always return 403 Forbidden.
 
 An example of such POST call with curl:
 
 ```console
-$ curl -u <username> --request POST 'https://<servername>/setlogdebug' \
+$ curl --request POST 'https://<servername>/setlogdebug' \
+--header 'x-sri4node-log-secret: <logRoutesSecret>' \
 --header 'Content-Type: application/json' \
 --data-raw "{ \"channels\": [ \"general\", \"requests\", \"trace\", \"batch\" ] }"
 ```

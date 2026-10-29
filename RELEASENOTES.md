@@ -13,9 +13,12 @@ cfr. [keepachangelog.com](https://keepachangelog.com/en/1.1.0/)
 
 ### Added
 
+- sriConfig: `logRoutesSecret`, the secret that has to be sent in the `x-sri4node-log-secret` header to use `POST /setlogdebug` and `PUT /log`
+
 ### Changed
 
 - schema validation failures no longer log the complete document and json schema, unless the `trace` log channel is enabled (the document can contain personal data)
+- `POST /setlogdebug` and `PUT /log` return 403 Forbidden unless `logRoutesSecret` is configured and sent in the `x-sri4node-log-secret` header, and `POST /setlogdebug` only accepts a json body
 
 ### Deprecated
 
@@ -34,6 +37,7 @@ cfr. [keepachangelog.com](https://keepachangelog.com/en/1.1.0/)
 - PATCH: when a patch could not be applied, the error returned to the client contained the complete stored resource (before any security check was done), now only the name, index and operation of the failing patch are returned
 - the database password (as property or inside the connection string) is masked when the database connection object is logged at startup
 - batch: when a global beforePhase hook failed (for example a security plugin refusing one item of a read-only batch), the other items were never woken up again, so the request was hanging forever and kept its database connection (a few of those requests could exhaust the connection pool)
+- `POST /setlogdebug` and `PUT /log` could be called by anyone, which allowed to disable logging, enable logging of all sql and data, or crash the process (enabling `statuses` made the end of a running request throw on a missing log buffer)
 
 ## version 2.3.45 (12-10-2026)
 

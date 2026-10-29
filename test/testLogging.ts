@@ -1,9 +1,14 @@
 import assert from "assert";
 import { stdout } from "test-console";
 import { THttpClient } from "./httpClient";
+import { handleRequestDebugLog } from "../js/common";
 
 const setLogLvl = async (httpClient: THttpClient, logdebug) => {
-  const response = await httpClient.post({ path: "/setlogdebug", body: logdebug });
+  const response = await httpClient.post({
+    path: "/setlogdebug",
+    body: logdebug,
+    headers: { "x-sri4node-log-secret": "a-secret-for-the-logging-routes" },
+  });
   assert.equal(response.status, 200);
 };
 
@@ -11,6 +16,56 @@ module.exports = function (httpClient: THttpClient) {
   describe("Logging", () => {
     after(async () => {
       await setLogLvl(httpClient, false);
+    });
+
+    describe("logging routes", () => {
+      it("setlogdebug without secret should be forbidden", async () => {
+        const response = await httpClient.post({
+          path: "/setlogdebug",
+          body: { channels: "all" },
+        });
+        assert.equal(response.status, 403);
+      });
+
+      it("setlogdebug with a wrong secret should be forbidden", async () => {
+        const response = await httpClient.post({
+          path: "/setlogdebug",
+          body: { channels: "all" },
+          headers: { "x-sri4node-log-secret": "not-the-secret" },
+        });
+        assert.equal(response.status, 403);
+      });
+
+      it("setlogdebug without a json body should be refused", async () => {
+        const response = await httpClient.post({
+          path: "/setlogdebug",
+          body: "channels=all",
+          headers: {
+            "content-type": "text/plain",
+            "x-sri4node-log-secret": "a-secret-for-the-logging-routes",
+          },
+        });
+        assert.equal(response.status, 415);
+      });
+
+      it("log without secret should be forbidden", async () => {
+        const response = await httpClient.put({
+          path: "/log",
+          body: { stack: "client side error" },
+        });
+        assert.equal(response.status, 403);
+      });
+
+      it("enabling statuses during a request should not crash at the end of that request", () => {
+        // a request that started before statuses got enabled, has nothing in the log buffer
+        const { logdebug } = global.sri4node_configuration;
+        global.sri4node_configuration.logdebug = { ...logdebug, statuses: new Set([200]) };
+        try {
+          assert.doesNotThrow(() => handleRequestDebugLog(200));
+        } finally {
+          global.sri4node_configuration.logdebug = logdebug;
+        }
+      });
     });
 
     it("a document that fails validation should not be logged by default", async () => {
