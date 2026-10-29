@@ -219,10 +219,9 @@ function getSchemaValidationErrors(json, schema, validateSchema) {
   if (!valid) {
     console.log("Schema validation revealed errors.");
     console.log(validateSchema.errors);
-    console.log("JSON schema was : ");
-    console.log(JSON.stringify(schema, null, 2));
-    console.log("Document was : ");
-    console.log(JSON.stringify(json, null, 2));
+    // the document can contain personal data, so only log it when explicitly asked for
+    debug("trace", () => `JSON schema was : ${JSON.stringify(schema, null, 2)}`);
+    debug("trace", () => `Document was : ${JSON.stringify(json, null, 2)}`);
     return (validateSchema.errors || []).map((e) => ({
       code: errorAsCode(e.message || ""),
       err: e,
