@@ -218,7 +218,8 @@ async function phaseSyncedSettle(
      */
     const startNewPhase = async () => {
       const pendingJobList = [...pendingJobs.values()];
-      const [jobsToWake, jobsToQueue] = splitListAt(pendingJobList, concurrency || 1);
+      // eslint-disable-next-line prefer-const
+      let [jobsToWake, jobsToQueue] = splitListAt(pendingJobList, concurrency || 1);
 
       queuedJobs = new Set(jobsToQueue);
       phasePendingJobs = new Set(pendingJobs);
@@ -226,12 +227,62 @@ async function phaseSyncedSettle(
       if (jobsToWake.length > 0) {
         // Only handle beforePhaseHooks when there are jobs to wake - otherwise the phaseSyncer
         // will be terminated
-        await applyHooks(
-          "ps",
-          beforePhaseHooks || [],
-          (f) => f(sriRequestMap, jobMap, pendingJobs),
-          getParentSriRequestFromRequestMap(sriRequestMap),
-        );
+        const hooks = beforePhaseHooks || [];
+        // index of the first hook that did not complete yet
+        let hookIdx = 0;
+        // The errors of the jobs that failed in a hook of this phase are only sent when all hooks are
+        // done: a failed job reports its failure immediately, which can start a queued job (that
+        // would then run before the remaining hooks, like the one fetching the keys, are done).
+        const failedJobErrors: Array<[PhaseSyncer, SriError]> = [];
+        const sendFailedJobErrors = () =>
+          failedJobErrors.forEach(([job, err]) => job.jobEmitter.queue("sriError", err));
+        while (hookIdx < hooks.length) {
+          try {
+            await applyHooks(
+              "ps",
+              hooks.slice(hookIdx),
+              async (f) => {
+                await f(sriRequestMap, jobMap, pendingJobs);
+                hookIdx += 1;
+              },
+              getParentSriRequestFromRequestMap(sriRequestMap),
+            );
+          } catch (err) {
+            // None of the jobs of this phase has been woken up yet, so every job that does not get
+            // the error has to be woken up below, otherwise it would wait forever (and keep its
+            // database connection).
+            const failedJob = err.sriRequestID
+              ? sriRequestIDToPhaseSyncerMap.get(err.sriRequestID)
+              : undefined;
+            if (failedJob === undefined || !pendingJobs.has(failedJob.id)) {
+              // the error can not be linked to a single job -> the whole phase fails
+              // (each job gets its own copy, as the batch sets the href and verb on the error)
+              sendFailedJobErrors();
+              pendingJobs.forEach((id) =>
+                jobMap
+                  .get(id)
+                  ?.jobEmitter.queue(
+                    "sriError",
+                    Object.assign(Object.create(Object.getPrototypeOf(err)), err),
+                  ),
+              );
+              return;
+            }
+            if (getParentSriRequestFromRequestMap(sriRequestMap).readOnly !== true) {
+              // the other jobs will be cancelled when the failed job reports its failure
+              failedJob.jobEmitter.queue("sriError", err);
+              return;
+            }
+            // In a read-only batch the other jobs just continue, but the hooks that did not
+            // complete yet (like the one fetching the keys requested by the GETs) still have to run
+            // for them. The failed job is no longer pending, so the hooks will skip it.
+            failedJobErrors.push([failedJob, err]);
+            pendingJobs.delete(failedJob.id);
+            jobsToWake = jobsToWake.filter((id) => id !== failedJob.id);
+            queuedJobs.delete(failedJob.id);
+          }
+        }
+        sendFailedJobErrors();
       }
 
       jobsToWake.forEach((id) => {
@@ -246,11 +297,16 @@ async function phaseSyncedSettle(
     };
 
     /**
+     * @returns true when less jobs are executing their current phase than the concurrency allows
+     */
+    const hasFreeSlot = () => phasePendingJobs.size - queuedJobs.size < (concurrency || 1);
+
+    /**
      * This function will notify next job in queue it can start with execution of his current phase
      * and remove the job from the queue.
      */
     const startQueuedJob = () => {
-      if (phasePendingJobs.size - queuedJobs.size > (concurrency || 1)) {
+      if (!hasFreeSlot()) {
         error(
           "ERROR: PhaseSyncer: unexpected startQueuedJob() call while max number of concurrent jobs is still running ! -> NOT starting queued job",
         );
@@ -345,13 +401,11 @@ async function phaseSyncedSettle(
         queuedJobs.delete(id);
         phasePendingJobs.delete(id);
 
-        if (getParentSriRequestFromRequestMap(sriRequestMap).readOnly === true) {
-          if (phasePendingJobs.size === 0) {
-            await startNewPhase();
-          } else {
-            startQueuedJob();
-          }
-        } else if (!failureHasBeenBroadcasted) {
+        // in a read-only batch the other jobs just continue
+        if (
+          getParentSriRequestFromRequestMap(sriRequestMap).readOnly !== true &&
+          !failureHasBeenBroadcasted
+        ) {
           const parent = getParentSriRequestFromRequestMap(sriRequestMap);
           failureHasBeenBroadcasted = true;
           // failure of one job in batch leads to failure of the complete batch
@@ -390,8 +444,9 @@ async function phaseSyncedSettle(
         }
         if (phasePendingJobs.size === 0) {
           await startNewPhase();
-        } else {
-          await startQueuedJob();
+        } else if (hasFreeSlot()) {
+          // (a job that failed in a beforePhase hook while it was queued did not take a slot)
+          startQueuedJob();
         }
       }),
     );

@@ -826,6 +826,70 @@ module.exports = function (httpClient: THttpClient) {
       assert.strictEqual(response.body[3].body.errors[0].code, "foo");
     });
 
+    it("read-only batch: an error in the global beforePhase for one request should not block the other requests", async () => {
+      const batch = [
+        { href: "/cities/52074", verb: "GET" },
+        { href: "/cities/100002", verb: "GET" }, // key 100002 is configured to throw an error 'foo'
+        { href: "/cities/38002", verb: "GET" },
+      ];
+
+      let timer: NodeJS.Timeout | undefined;
+      const timeout = new Promise<never>((_resolve, reject) => {
+        timer = setTimeout(() => reject(new Error("the batch is hanging")), 10_000);
+      });
+      try {
+        const response = await Promise.race([
+          httpClient.put({ path: "/cities/batch", body: batch, auth: "sabine" }),
+          timeout,
+        ]);
+        assert.equal(response.body[0].status, 200);
+        assert.equal(response.body[1].status, 400);
+        assert.strictEqual(response.body[1].body.errors[0].code, "foo");
+        assert.equal(response.body[2].status, 200);
+      } finally {
+        clearTimeout(timer);
+      }
+    });
+
+    it("read-only batch: an error in the global beforePhase in the phase that fetches the keys should not break the other requests", async () => {
+      // more requests than the batch concurrency (4), so some of them are queued
+      const batch = [
+        { href: "/cities/52074", verb: "GET" },
+        { href: "/cities/100003", verb: "GET" }, // key 100003 is configured to throw an error 'foo' in that phase
+        { href: "/cities/38002", verb: "GET" },
+        { href: "/cities/41002", verb: "GET" },
+        { href: "/cities/44001", verb: "GET" },
+        { href: "/cities/24001", verb: "GET" },
+      ];
+      const response = await httpClient.put({
+        path: "/cities/batch",
+        body: batch,
+        auth: "sabine",
+      });
+      assert.deepEqual(
+        response.body.map((r) => r.status),
+        [200, 400, 200, 200, 200, 200],
+      );
+      assert.strictEqual(response.body[1].body.errors[0].code, "foo");
+    });
+
+    it("read-only batch: an error in the global beforePhase that is not linked to a request should be reported for every request", async () => {
+      const batch = [
+        { href: "/cities/52074", verb: "GET" },
+        { href: "/cities/100004", verb: "GET" }, // key 100004 is configured to throw an unlinked error 'bar'
+        { href: "/cities/38002", verb: "GET" },
+      ];
+      const response = await httpClient.put({
+        path: "/cities/batch",
+        body: batch,
+        auth: "sabine",
+      });
+      assert.deepEqual(
+        response.body.map((r) => [r.status, r.body.errors[0].code, r.href]),
+        batch.map((b) => [400, "bar", b.href]),
+      );
+    });
+
     it("batch: check if phasesyncing is correctly aligned for all different kinds of requests", async () => {
       const body1 = generateRandomCity();
       // create a batch array

@@ -83,6 +83,19 @@ function config(
         (Array.from(sriRequestMap) as Array<[string, TSriRequest]>).forEach(
           ([psId, sriRequest]) => {
             if (pendingJobs.has(psId)) {
+              // generateErrorInPhases: generate the error in the beforePhase n phases from now
+              if (sriRequest.userData.generateErrorInPhases !== undefined) {
+                sriRequest.userData.generateErrorInPhases -= 1;
+                if (sriRequest.userData.generateErrorInPhases === 0) {
+                  delete sriRequest.userData.generateErrorInPhases;
+                  sriRequest.generateError = true;
+                }
+              }
+              // generateUnlinkedError: an error that can not be linked to a single request
+              if (sriRequest.userData.generateUnlinkedError === true) {
+                delete sriRequest.userData.generateUnlinkedError;
+                throw new SriError({ status: 400, errors: [{ code: "bar" }] });
+              }
               if (sriRequest.generateError === true) {
                 sriRequest.generateError = false;
                 throw new SriError({
