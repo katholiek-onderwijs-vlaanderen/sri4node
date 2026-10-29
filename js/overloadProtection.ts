@@ -19,6 +19,11 @@ function overloadProtectionFactory(config: TOverloadProtection | undefined) {
       }
       return true;
     },
+    /**
+     * @param nr the number of pipelines wanted
+     * @returns the number of pipelines that has been given, which can be lower than nr when not
+     *  enough are left (endPipeline must be called with this number, not with nr)
+     */
     startPipeline: (nr = 1) => {
       if (config !== undefined) {
         const remainingCap = Math.max(config.maxPipelines - usedPipelines, 1);
@@ -30,7 +35,7 @@ function overloadProtectionFactory(config: TOverloadProtection | undefined) {
         );
         return nrServed;
       }
-      return null;
+      return nr;
     },
     endPipeline: (nr = 1) => {
       if (config !== undefined) {

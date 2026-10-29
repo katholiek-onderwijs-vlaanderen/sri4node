@@ -27,6 +27,8 @@ cfr. [keepachangelog.com](https://keepachangelog.com/en/1.1.0/)
 ### Fixed
 
 - batch: the phase syncer did work proportional to the batch size for every step of every item (copying the request map to find the parent request, taking the next queued job from a Set with many deleted entries, looking up failed multi-row operations in arrays), which made big batches quadratic
+- batch_streaming: without `overloadProtection` configured, the items were handled one at a time instead of `batchConcurrency` at a time
+- overloadProtection: the number of used pipelines could drift below zero (which turns the protection off): a batch gave back the number of pipelines it asked for instead of the number it got, and a request that failed before its pipeline was started (for example an invalid batch) still ended one
 
 ### Security
 
