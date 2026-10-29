@@ -195,6 +195,15 @@ async function phaseSyncedSettle(
   let queuedJobs: Set<string>;
 
   /**
+   * The same jobs as in queuedJobs, in the order in which they need to be started, and the position
+   * of the next one to start. Taking the first element of the queuedJobs Set and deleting it again
+   * gets slower with every deleted element (the Set iterator has to skip all the deleted entries),
+   * which made big batches quadratic.
+   */
+  let queuedJobsOrder: string[];
+  let queuedJobsOrderIdx: number;
+
+  /**
    * The set phasePendingJobs keeps track of the jobs which did not yet complete the current phase. When a
    * job finishes his phase, it is removed from the set. When a new phase is started, phasePendingJobs is
    * set to the content of pendingJobs.
@@ -222,6 +231,8 @@ async function phaseSyncedSettle(
       let [jobsToWake, jobsToQueue] = splitListAt(pendingJobList, concurrency || 1);
 
       queuedJobs = new Set(jobsToQueue);
+      queuedJobsOrder = jobsToQueue;
+      queuedJobsOrderIdx = 0;
       phasePendingJobs = new Set(pendingJobs);
 
       if (jobsToWake.length > 0) {
@@ -312,7 +323,12 @@ async function phaseSyncedSettle(
         );
       } else {
         if (queuedJobs.size > 0) {
-          const id: string = queuedJobs.values().next().value;
+          // skip the jobs that have been removed from queuedJobs in the meantime
+          while (!queuedJobs.has(queuedJobsOrder[queuedJobsOrderIdx])) {
+            queuedJobsOrderIdx += 1;
+          }
+          const id: string = queuedJobsOrder[queuedJobsOrderIdx];
+          queuedJobsOrderIdx += 1;
           const job = jobMap.get(id);
           if (job) {
             job.jobEmitter.queue("ready");
@@ -411,22 +427,18 @@ async function phaseSyncedSettle(
           // failure of one job in batch leads to failure of the complete batch
           //  --> notify the other jobs of the failure (only if they are not part
           //      of a failed multi* operation)
+          // use Sets, looking up every job in the arrays is quadratic for big batches
+          const failedMultiIDs = new Set([
+            ...(parent.multiInsertFailed ? parent.putRowsToInsertIDs || [] : []),
+            ...(parent.multiUpdateFailed ? parent.putRowsToUpdateIDs || [] : []),
+            ...(parent.multiDeleteFailed ? parent.rowsToDeleteIDs || [] : []),
+          ]);
           await pMap(pendingJobs, async (id) => {
             const job = jobMap.get(id);
 
             if (job === undefined) {
               throw new Error("[jobFailed] Job is undefined, which is unexpected...");
-            } else if (
-              job.sriRequest === undefined ||
-              (!(
-                parent.multiInsertFailed && parent.putRowsToInsertIDs?.includes(job?.sriRequest.id)
-              ) &&
-                !(
-                  parent.multiUpdateFailed &&
-                  parent.putRowsToUpdateIDs?.includes(job?.sriRequest.id)
-                ) &&
-                !(parent.multiDeleteFailed && parent.rowsToDeleteIDs?.includes(job?.sriRequest.id)))
-            ) {
+            } else if (job.sriRequest === undefined || !failedMultiIDs.has(job.sriRequest.id)) {
               job?.jobEmitter.queue(
                 "sriError",
                 new SriError({

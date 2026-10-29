@@ -1039,7 +1039,7 @@ function createReadableStream(objectMode = true) {
   return s;
 }
 function getParentSriRequestFromRequestMap(sriRequestMap, recurse = false) {
-  const sriRequest = Array.from(sriRequestMap.values())[0];
+  const sriRequest = sriRequestMap.values().next().value;
   return getParentSriRequest(sriRequest, recurse);
 }
 function getPgp() {
@@ -1362,6 +1362,8 @@ async function phaseSyncedSettle(jobList, { concurrency, beforePhaseHooks } = {}
     ])
   );
   let queuedJobs;
+  let queuedJobsOrder;
+  let queuedJobsOrderIdx;
   let phasePendingJobs;
   let failureHasBeenBroadcasted = false;
   try {
@@ -1369,6 +1371,8 @@ async function phaseSyncedSettle(jobList, { concurrency, beforePhaseHooks } = {}
       const pendingJobList = [...pendingJobs.values()];
       let [jobsToWake, jobsToQueue] = splitListAt(pendingJobList, concurrency || 1);
       queuedJobs = new Set(jobsToQueue);
+      queuedJobsOrder = jobsToQueue;
+      queuedJobsOrderIdx = 0;
       phasePendingJobs = new Set(pendingJobs);
       if (jobsToWake.length > 0) {
         const hooks = beforePhaseHooks || [];
@@ -1428,7 +1432,11 @@ async function phaseSyncedSettle(jobList, { concurrency, beforePhaseHooks } = {}
         );
       } else {
         if (queuedJobs.size > 0) {
-          const id = queuedJobs.values().next().value;
+          while (!queuedJobs.has(queuedJobsOrder[queuedJobsOrderIdx])) {
+            queuedJobsOrderIdx += 1;
+          }
+          const id = queuedJobsOrder[queuedJobsOrderIdx];
+          queuedJobsOrderIdx += 1;
           const job = jobMap.get(id);
           if (job) {
             job.jobEmitter.queue("ready");
@@ -1503,11 +1511,16 @@ ERROR: ${err} - ${JSON.stringify(err)}
         if (getParentSriRequestFromRequestMap(sriRequestMap).readOnly !== true && !failureHasBeenBroadcasted) {
           const parent = getParentSriRequestFromRequestMap(sriRequestMap);
           failureHasBeenBroadcasted = true;
+          const failedMultiIDs = /* @__PURE__ */ new Set([
+            ...parent.multiInsertFailed ? parent.putRowsToInsertIDs || [] : [],
+            ...parent.multiUpdateFailed ? parent.putRowsToUpdateIDs || [] : [],
+            ...parent.multiDeleteFailed ? parent.rowsToDeleteIDs || [] : []
+          ]);
           await pMap2(pendingJobs, async (id2) => {
             const job = jobMap.get(id2);
             if (job === void 0) {
               throw new Error("[jobFailed] Job is undefined, which is unexpected...");
-            } else if (job.sriRequest === void 0 || !(parent.multiInsertFailed && parent.putRowsToInsertIDs?.includes(job?.sriRequest.id)) && !(parent.multiUpdateFailed && parent.putRowsToUpdateIDs?.includes(job?.sriRequest.id)) && !(parent.multiDeleteFailed && parent.rowsToDeleteIDs?.includes(job?.sriRequest.id))) {
+            } else if (job.sriRequest === void 0 || !failedMultiIDs.has(job.sriRequest.id)) {
               job?.jobEmitter.queue(
                 "sriError",
                 new SriError({

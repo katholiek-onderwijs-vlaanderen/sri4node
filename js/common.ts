@@ -1434,7 +1434,8 @@ function getParentSriRequestFromRequestMap(
   sriRequestMap: Map<string, TSriRequest>,
   recurse = false,
 ) {
-  const sriRequest = Array.from(sriRequestMap.values())[0];
+  // do not copy the whole map into an array just to get the first element (expensive for big batches)
+  const sriRequest = sriRequestMap.values().next().value as TSriRequest;
   return getParentSriRequest(sriRequest, recurse);
 }
 
