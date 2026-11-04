@@ -45,7 +45,7 @@ module.exports = __toCommonJS(index_exports);
 
 // sri4node.ts
 var import_lodash7 = __toESM(require("lodash"));
-var util = __toESM(require("util"));
+var util2 = __toESM(require("util"));
 var import_ajv2 = __toESM(require("ajv"));
 var import_ajv_formats2 = __toESM(require("ajv-formats"));
 var import_compression = __toESM(require("compression"));
@@ -3272,6 +3272,7 @@ var import_ajv = __toESM(require("ajv"));
 var import_ajv_formats = __toESM(require("ajv-formats"));
 var import_fast_json_patch = __toESM(require("fast-json-patch"));
 var import_p_map6 = __toESM(require("p-map"));
+var import_util = __toESM(require("util"));
 var ajv = new import_ajv.default({ coerceTypes: true });
 (0, import_ajv_formats.default)(ajv);
 var makeMultiError = (type) => () => new SriError({
@@ -3729,6 +3730,10 @@ async function patchRegularResource(phaseSyncer, tx, sriRequest, mapping) {
     return retVal;
   } catch (err) {
     if (err.constraint !== void 0) {
+      debug(
+        "error",
+        () => `PATCH db constraint violation: ${import_util.default.inspect(err, { depth: 3, breakLength: Infinity })}`
+      );
       debug("error", "~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
       debug("error", err);
       debug("error", "~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
@@ -5105,7 +5110,7 @@ async function configure(app, sriConfig) {
     );
     global.sri4node_loaded_plugins = /* @__PURE__ */ new Map();
     global.sri4node_install_plugin = async (plugin) => {
-      debug("general", `Installing plugin ${util.inspect(plugin)}`);
+      debug("general", `Installing plugin ${util2.inspect(plugin)}`);
       if (plugin.uuid !== void 0 && global.sri4node_loaded_plugins.has(plugin.uuid)) {
         return;
       }
@@ -5496,7 +5501,7 @@ async function configure(app, sriConfig) {
                       if (err instanceof SriError || err?.__proto__?.constructor?.name === "SriError") {
                         throw err;
                       } else {
-                        throw new SriError({ status: 500, errors: [`${util.format(err)}`] });
+                        throw new SriError({ status: 500, errors: [`${util2.format(err)}`] });
                       }
                     }
                   }

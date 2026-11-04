@@ -3,6 +3,7 @@ import Ajv from "ajv";
 import addFormats from "ajv-formats";
 import jsonPatch, { Operation } from "fast-json-patch";
 import pMap from "p-map";
+import util from "util";
 import { SriError, TSriRequest, TBeforePhase, TResourceDefinition } from "./typeDefinitions";
 import {
   debug,
@@ -673,6 +674,11 @@ async function patchRegularResource(
   } catch (err) {
     // intercept db constraint violation errors and return 409 error
     if (err.constraint !== undefined) {
+      debug(
+        "error",
+        () =>
+          `PATCH db constraint violation: ${util.inspect(err, { depth: 3, breakLength: Infinity })}`,
+      );
       debug("error", "~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
       debug("error", err);
       debug("error", "~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");

@@ -6,7 +6,7 @@ var __export = (target, all) => {
 
 // sri4node.ts
 import _7 from "lodash";
-import * as util from "util";
+import * as util2 from "util";
 import Ajv2 from "ajv";
 import addFormats2 from "ajv-formats";
 import compression from "compression";
@@ -3233,6 +3233,7 @@ import Ajv from "ajv";
 import addFormats from "ajv-formats";
 import jsonPatch from "fast-json-patch";
 import pMap6 from "p-map";
+import util from "util";
 var ajv = new Ajv({ coerceTypes: true });
 addFormats(ajv);
 var makeMultiError = (type) => () => new SriError({
@@ -3690,6 +3691,10 @@ async function patchRegularResource(phaseSyncer, tx, sriRequest, mapping) {
     return retVal;
   } catch (err) {
     if (err.constraint !== void 0) {
+      debug(
+        "error",
+        () => `PATCH db constraint violation: ${util.inspect(err, { depth: 3, breakLength: Infinity })}`
+      );
       debug("error", "~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
       debug("error", err);
       debug("error", "~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
@@ -5066,7 +5071,7 @@ async function configure(app, sriConfig) {
     );
     global.sri4node_loaded_plugins = /* @__PURE__ */ new Map();
     global.sri4node_install_plugin = async (plugin) => {
-      debug("general", `Installing plugin ${util.inspect(plugin)}`);
+      debug("general", `Installing plugin ${util2.inspect(plugin)}`);
       if (plugin.uuid !== void 0 && global.sri4node_loaded_plugins.has(plugin.uuid)) {
         return;
       }
@@ -5457,7 +5462,7 @@ async function configure(app, sriConfig) {
                       if (err instanceof SriError || err?.__proto__?.constructor?.name === "SriError") {
                         throw err;
                       } else {
-                        throw new SriError({ status: 500, errors: [`${util.format(err)}`] });
+                        throw new SriError({ status: 500, errors: [`${util2.format(err)}`] });
                       }
                     }
                   }
