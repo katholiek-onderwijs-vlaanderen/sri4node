@@ -142,7 +142,6 @@ function translateValueType(
   operator: ParseTreeOperator | { type?: never } = {},
   value,
 ) {
-  // console.log('translateValueType(', property, operator, value, ')');
   return convertValue(value, operator.type || property.type);
 }
 
@@ -156,7 +155,6 @@ function produceValue(
   escapedUnparsedValue: string,
 ) {
   const value = decodeURIComponent(escapedUnparsedValue.replace(/\\+/g, " "));
-  // console.log('[produceValue]', JSON.stringify(property), JSON.stringify(operator), escapedUnparsedValue);
   const safeProperty = property || null;
   const safeOperator = operator || null;
   const inputShouldBeArray = safeProperty.multiValued || safeOperator.multiValued;
@@ -204,7 +202,6 @@ function mergeArrays(
     const found = acc.findIndex((item) => compareFunction(item, cur)) >= 0;
     return found ? acc : [...acc, cur];
   }, mainArray);
-  // console.debug('[mergeArrays]', mainArray, backupArray, compareFunction, retVal);
   return retVal;
 }
 
@@ -220,11 +217,6 @@ function parsedQueryStringToParseTreeWithDefaults(
   flatParseTree: { [k: string]: object },
   defaultParseTree: { [k: string]: any } = {},
 ) {
-  //   console.log(`[parsedQueryStringToParseTreeWithDefaults] current parseTree:
-  // ${JSON.stringify(parseTree, null, 2)}
-  // default parseTree:
-  // ${JSON.stringify(defaultParseTree, null, 2)}`
-  //   );
   const typeToSubTreeNameMap = {
     ROW_FILTER: "rowFilters",
     COLUMN_FILTER: "columnFilters",
@@ -274,8 +266,6 @@ function checkType(
 
   const typesMatch = describedType === parseTreeExpectedType;
   const isArrayMatches = parseTreeExpectsArray === describedIsArray;
-
-  // console.log('[checkType]', property, operator, 'returns', typesMatch && isArrayMatches);
 
   return typesMatch && isArrayMatches;
 }
@@ -554,13 +544,11 @@ function generateNonFlatQueryStringParserGrammar(
             }
         )
         {
-          // console.log("        -------- RowFilter value of type", et, v);
           // First check if the format is correct and throw a parse error otherwise (with error(...) or expected(...))!!!
 
           return { type: 'ROW_FILTER', ...fn, value: v }
         }
       // / ( fn:RowFilter "=" v:UnparsedValue {
-      //     console.log("        -------- RowFilter UnparsedValue", v);
       //     return { type: 'ROW_FILTER', ...fn, value: produceValue(fn.property, fn.operator, v) }
       //   } )
       / ( fn:ColumnFilter "=" v:UnparsedValue {

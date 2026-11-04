@@ -106,10 +106,8 @@ function generateFlatQueryStringParserGrammar(flattenedJsonSchema) {
 
       const propertyNameToOtherThanStringTypeMap = ${JSON.stringify(propertyNameToOtherThanStringTypeMap)}
       function translateValueType(property, operator, value) {
-        // console.log('translateValueType(', property, operator, value, ')');
         const operatorType = operatorToTypeMap[operator];
         const propertyType = propertyNameToOtherThanStringTypeMap[property];
-        // console.log('property = ', property, ' => ', value, 'should be of type', type || 'string');
 
         return convertValue(value, operatorType || propertyType);
       }
@@ -123,8 +121,6 @@ function generateFlatQueryStringParserGrammar(flattenedJsonSchema) {
         const value = decodeURIComponent(escapedUnparsedValue.replace(/\\+/g, ' '));
         const inputShouldBeArray = propertyIsMultiValued(property) || operatorIsMultiValued(originalOperator);
         const outputShouldBeArray = propertyIsMultiValued(property) || operatorIsMultiValued(operator);
-        // console.log('======== input should be array', inputShouldBeArray, property, originalOperator, value);
-        // console.log('======== output should be array', outputShouldBeArray, property, operator, value);
         const parsedValue = inputShouldBeArray ? value.split(',') : value;
         if (outputShouldBeArray) {
           return Array.isArray(parsedValue) ? parsedValue.map(v => translateValueType(property, operator, v)) : [translateValueType(property, operator, parsedValue)];

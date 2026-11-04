@@ -13,8 +13,8 @@ import _ from "lodash";
 
 import { trace, context } from "@opentelemetry/api";
 
-import * as flatUrlParser from "./url_parsing/flat_url_parser";
-import * as schemaUtils from "./schemaUtils";
+// import * as flatUrlParser from "./url_parsing/flat_url_parser";
+// import * as schemaUtils from "./schemaUtils";
 import {
   TResourceDefinition,
   TSriConfig,
@@ -31,12 +31,12 @@ import {
   TResolvedLogDebug,
   TResolvedSriConfig,
 } from "./typeDefinitions";
-import { generateNonFlatQueryStringParser } from "./url_parsing/non_flat_url_parser";
+// import { generateNonFlatQueryStringParser } from "./url_parsing/non_flat_url_parser";
 import url from "url";
 import EventEmitter from "events";
 import pEvent from "p-event";
 import path from "path";
-import peggy from "peggy";
+// import peggy from "peggy";
 import { getReqId } from "./requestContext";
 import * as emt from "./express-middleware-timer";
 import { JSONSchema4 } from "json-schema";
@@ -158,403 +158,395 @@ const error: TErrorLogFunction = function (...args) {
   }
 };
 
-/**
- * Given the generated grammar, generate and return the parser
- *
- * @param {*} grammar
- * @returns
- */
-function generateQueryStringParser(
-  grammar: string,
-  allowedStartRules: string[] | undefined = undefined,
-): any {
-  const pegConf = allowedStartRules
-    ? {
-        // Array of rules the parser will be allowed to start parsing from (default: the first rule in the grammar).
-        allowedStartRules,
-      }
-    : {};
-  return peggy.generate(grammar, pegConf);
-}
+// /**
+//  * Given the generated grammar, generate and return the parser
+//  *
+//  * @param {*} grammar
+//  * @returns
+//  */
+// function generateQueryStringParser(
+//   grammar: string,
+//   allowedStartRules: string[] | undefined = undefined,
+// ): any {
+//   const pegConf = allowedStartRules
+//     ? {
+//         // Array of rules the parser will be allowed to start parsing from (default: the first rule in the grammar).
+//         allowedStartRules,
+//       }
+//     : {};
+//   return peggy.generate(grammar, pegConf);
+// }
 
-/**
- *
- * @param {pegSyntaxError} e
- * @param {String} input
- * @returns a string
- */
-function pegSyntaxErrorToErrorMessage(e: { [prop: string]: any }, input = "") {
-  if (e.location) {
-    const searchParams = input;
+// /**
+//  *
+//  * @param {pegSyntaxError} e
+//  * @param {String} input
+//  * @returns a string
+//  */
+// function pegSyntaxErrorToErrorMessage(e: { [prop: string]: any }, input = "") {
+//   if (e.location) {
+//     const searchParams = input;
 
-    // const markedPart = ' >> ' + searchParams.slice(e.location.start.offset, e.location.end.offset) + ' << ' +
+//     // const markedPart = ' >> ' + searchParams.slice(e.location.start.offset, e.location.end.offset) + ' << ' +
 
-    // Since we can expect to be in a UTF-8 environment we can use some UTF-8 niftyness
-    //   https://www.fileformat.info/info/unicode/block/combining_diacritical_marks/index.htm
-    //   a character that modifies the previous one (like adding underline or something)
-    //   try them all with for (let i = 0x0300; i < 0x036F; i ++) { console.log( "hello".split('').map(c => `${c}${String.fromCharCode(i)}`).join('') + ' = 0x' + i.toString(16)); }
+//     // Since we can expect to be in a UTF-8 environment we can use some UTF-8 niftyness
+//     //   https://www.fileformat.info/info/unicode/block/combining_diacritical_marks/index.htm
+//     //   a character that modifies the previous one (like adding underline or something)
+//     //   try them all with for (let i = 0x0300; i < 0x036F; i ++) { console.log( "hello".split('').map(c => `${c}${String.fromCharCode(i)}`).join('') + ' = 0x' + i.toString(16)); }
 
-    const markedPart = searchParams
-      .slice(e.location.start.offset, e.location.end.offset)
-      .split("")
-      .map((c) => `${c}\u0333`) // \u0330 (tilde below) \u0332 (underline) \u0333 (double underline) \u0347 (also double underline)
-      .join("");
+//     const markedPart = searchParams
+//       .slice(e.location.start.offset, e.location.end.offset)
+//       .split("")
+//       .map((c) => `${c}\u0333`) // \u0330 (tilde below) \u0332 (underline) \u0333 (double underline) \u0347 (also double underline)
+//       .join("");
 
-    const markedErrorString = (
-      searchParams.slice(0, e.location.start.offset) +
-      markedPart +
-      searchParams.slice(e.location.end.offset)
-    )
-      .split("\n")
-      .map((l, lineNr) => `${`0000${lineNr}`.slice(-3)} ${l}`)
-      .filter(
-        (_l, lineNr) => lineNr > e.location.start.line - 3 && lineNr < e.location.start.line + 3,
-      )
-      .join("\n");
+//     const markedErrorString = (
+//       searchParams.slice(0, e.location.start.offset) +
+//       markedPart +
+//       searchParams.slice(e.location.end.offset)
+//     )
+//       .split("\n")
+//       .map((l, lineNr) => `${`0000${lineNr}`.slice(-3)} ${l}`)
+//       .filter(
+//         (_l, lineNr) => lineNr > e.location.start.line - 3 && lineNr < e.location.start.line + 3,
+//       )
+//       .join("\n");
 
-    return `${e.message} at line ${e.location.start.line}, column ${e.location.start.column}\n\n${markedErrorString}`;
-  }
-  return e.toString(); // not recognized as pegSyntaxError
-}
+//     return `${e.message} at line ${e.location.start.line}, column ${e.location.start.column}\n\n${markedErrorString}`;
+//   }
+//   return e.toString(); // not recognized as pegSyntaxError
+// }
 
-/**
- * If the url object has been parsed, it's easy to check if some filters that
- * have implicit values, are missing from the 'normalized' url.
- *
- * This function just generates a list of missing properties, so they can easily
- * be added to an existing parsed url object.
- *
- * Examples: _LIMIT=30&_EXPANSION=FULL&$$meta.deleted_IN=false
- * (but in parseTree format = an array of objects)
- *
- * @param {UrlQueryParamsParseTree} parseTree
- * @param {} mapping
- * @returns {UrlQueryParamsParseTree}
- */
-function generateMissingDefaultsForParseTree(parseTree: any, mapping: TResourceDefinition) {
-  const DEFAULT_LIMIT = 30; // if not configured in mapping file
-  const DEFAULT_MAX_LIMIT = 500; // if not configured in mapping file
-  const DEFAULT_EXPANSION = "FULL";
-  const DEFAULT_INCLUDECOUNT = false;
-  const DEFAULT_LIST_ORDER_BY = ["$$meta.created", "key"];
-  const DEFAULT_LIST_ORDER_DESCENDING = false;
+// /**
+//  * If the url object has been parsed, it's easy to check if some filters that
+//  * have implicit values, are missing from the 'normalized' url.
+//  *
+//  * This function just generates a list of missing properties, so they can easily
+//  * be added to an existing parsed url object.
+//  *
+//  * Examples: _LIMIT=30&_EXPANSION=FULL&$$meta.deleted_IN=false
+//  * (but in parseTree format = an array of objects)
+//  *
+//  * @param {UrlQueryParamsParseTree} parseTree
+//  * @param {} mapping
+//  * @returns {UrlQueryParamsParseTree}
+//  */
+// function generateMissingDefaultsForParseTree(parseTree: any, mapping: TResourceDefinition) {
+//   const DEFAULT_LIMIT = 30; // if not configured in mapping file
+//   const DEFAULT_MAX_LIMIT = 500; // if not configured in mapping file
+//   const DEFAULT_EXPANSION = "FULL";
+//   const DEFAULT_INCLUDECOUNT = false;
+//   const DEFAULT_LIST_ORDER_BY = ["$$meta.created", "key"];
+//   const DEFAULT_LIST_ORDER_DESCENDING = false;
 
-  const retVal: any[] = [];
+//   const retVal: any[] = [];
 
-  if (!parseTree.find((f: any) => f.operator === "LIST_LIMIT")) {
-    retVal.push({
-      operator: "LIST_LIMIT",
-      value: Math.min(mapping.defaultlimit || DEFAULT_LIMIT, mapping.maxlimit || DEFAULT_MAX_LIMIT),
-    });
-  }
-  if (!parseTree.find((f: any) => f.operator === "EXPANSION")) {
-    retVal.push({
-      operator: "EXPANSION",
-      value: mapping.defaultexpansion || DEFAULT_EXPANSION,
-    });
-  }
-  if (!parseTree.find((f: any) => f.operator === "LIST_META_INCLUDE_COUNT")) {
-    retVal.push({
-      operator: "LIST_META_INCLUDE_COUNT",
-      value: DEFAULT_INCLUDECOUNT,
-    });
-  }
-  if (!parseTree.find((f: any) => f.property === "$$meta.deleted" && f.operator === "IN")) {
-    retVal.push({
-      property: "$$meta.deleted",
-      operator: "IN",
-      value: [false],
-      caseInsensitive: true,
-      invertOperator: false,
-    });
-  }
-  if (!parseTree.find((f: any) => f.operator === "LIST_ORDER_BY")) {
-    retVal.push({
-      operator: "LIST_ORDER_BY",
-      value: DEFAULT_LIST_ORDER_BY,
-    });
-  }
-  if (!parseTree.find((f: any) => f.operator === "LIST_ORDER_DESCENDING")) {
-    retVal.push({
-      operator: "LIST_ORDER_DESCENDING",
-      value: DEFAULT_LIST_ORDER_DESCENDING,
-    });
-  }
-  return retVal;
-}
+//   if (!parseTree.find((f: any) => f.operator === "LIST_LIMIT")) {
+//     retVal.push({
+//       operator: "LIST_LIMIT",
+//       value: Math.min(mapping.defaultlimit || DEFAULT_LIMIT, mapping.maxlimit || DEFAULT_MAX_LIMIT),
+//     });
+//   }
+//   if (!parseTree.find((f: any) => f.operator === "EXPANSION")) {
+//     retVal.push({
+//       operator: "EXPANSION",
+//       value: mapping.defaultexpansion || DEFAULT_EXPANSION,
+//     });
+//   }
+//   if (!parseTree.find((f: any) => f.operator === "LIST_META_INCLUDE_COUNT")) {
+//     retVal.push({
+//       operator: "LIST_META_INCLUDE_COUNT",
+//       value: DEFAULT_INCLUDECOUNT,
+//     });
+//   }
+//   if (!parseTree.find((f: any) => f.property === "$$meta.deleted" && f.operator === "IN")) {
+//     retVal.push({
+//       property: "$$meta.deleted",
+//       operator: "IN",
+//       value: [false],
+//       caseInsensitive: true,
+//       invertOperator: false,
+//     });
+//   }
+//   if (!parseTree.find((f: any) => f.operator === "LIST_ORDER_BY")) {
+//     retVal.push({
+//       operator: "LIST_ORDER_BY",
+//       value: DEFAULT_LIST_ORDER_BY,
+//     });
+//   }
+//   if (!parseTree.find((f: any) => f.operator === "LIST_ORDER_DESCENDING")) {
+//     retVal.push({
+//       operator: "LIST_ORDER_DESCENDING",
+//       value: DEFAULT_LIST_ORDER_DESCENDING,
+//     });
+//   }
+//   return retVal;
+// }
 
-/**
- * Will modify the parameter array into a sorted param array.
- *
- * @param {*} parseTree
- * @returns the in-place sorted parseTree
- */
-function sortUrlQueryParamParseTree(parseTree: any[]) {
-  const compareProperties = (a: any, b: any, properties: string[]) =>
-    properties.reduce((acc, cur) => {
-      if (acc !== 0) return acc;
-      if (a[cur] === b[cur]) return acc;
-      if ((a[cur] || "") > (b[cur] || "")) {
-        // console.log(a[cur], '>', b[cur], ' => return 1', a, b);
-        return 1;
-      }
-      // console.log(a[cur], '<', b[cur], ' => return -1', a, b);
-      return -1;
-    }, 0);
+// /**
+//  * Will modify the parameter array into a sorted param array.
+//  *
+//  * @param {*} parseTree
+//  * @returns the in-place sorted parseTree
+//  */
+// function sortUrlQueryParamParseTree(parseTree: any[]) {
+//   const compareProperties = (a: any, b: any, properties: string[]) =>
+//     properties.reduce((acc, cur) => {
+//       if (acc !== 0) return acc;
+//       if (a[cur] === b[cur]) return acc;
+//       if ((a[cur] || "") > (b[cur] || "")) {
+//         return 1;
+//       }
+//       return -1;
+//     }, 0);
 
-  return parseTree.sort((a, b) =>
-    compareProperties(a, b, ["property", "operator", "invertOperator", "caseInsensitive", "value"]),
-  );
-}
+//   return parseTree.sort((a, b) =>
+//     compareProperties(a, b, ["property", "operator", "invertOperator", "caseInsensitive", "value"]),
+//   );
+// }
 
-const hrefToParsedObjectFactoryThis: any = {};
+// const hrefToParsedObjectFactoryThis: any = {};
 
-/**
- * This factory function will return a function that can parse an href
- * into an object containing the parseTree, and a normalizedUrl.
- *
- * This function should change the given href into an object
- * - that contains the "parse tree" (a translation of the url into a data structure
- *   that expresses what it does)
- * - [MAYBE] that also contains a translated URL object that should be easier to handle
- *   later on in all the processes because all the defaults have been explicitly
- *   applied, and all the 'stupid' url prameters have been translated into parameters
- *   more closely aligned with what sri4node and sri-query spec should support by default.
- *
- * Examples:
- *  * /persons would become /persons?$$meta.deleted_IN=false&_LIMIT=30
- *  * /persons?hrefs=1,2,3 would become
- *    /persons?$$meta.deleted_IN=false&$$meta.permalink_IN=1,2,3&_LIMIT=30
- *  * /persons?$$meta.deleted=any would become /persons?$$meta.deleted_IN=false,true&_LIMIT=30
- *  * and maybe also sort the query params + for 'lists' (href_IN=B,C,A) we could even sort the list itself
- *    tag_IN=B,C,A => tag_IN=A,B,C
- *  * limit=* and expand is NONE => _EXPAND=NONE (and no limit clause as we want all the results)
- *  * froms => from.href_IN
- *  * fromTypes => (from.href).type_IN ??? can we invent a proper default for this?
- *  * orderBy is by default on key I think (needed to make keyOffset work properly)
- *  * we could imagine that booleanPropGreater=false and booleanPropGreaterOrEqual=false could be
- *    rewritten to booleanProp_IN=true (and a lot of other variations)
- *  * should omit be rewritten to _OMIT, or to a positive selector like _INCLUDEFIELDS=...
- *
- * This way, there is no other place in the code where we should take into account
- * default values for certain parameters (like limit & $$meta.deleted).
- * Also: everything is translated into a format that we'd like to support in the futere
- * where all the 'operators' are visually more clearly separated from the property names.
- * key_IN is easier to understand than keys or keyIn
- * birthDate_GT is easier to understand than birthDateGreater
- *
- * This also makes things easier to optimize (for example sri4node security plugin would become
- * easier with less exceptions, especially for $$meta.deleted=any) because after nomalisation
- * /persons and /persons?$$meta.deleted=false will be the same.
- *
- * But the good thing is that all the 'old' stuff is still supported, so we stay backwards
- * compatible, while allowing the API's to evolve into a more mature way of querying.
- * Also, by prefixing all 'non-filtering' query params with an _ like _LIMIT or _OFFSET,
- * it is more clear that these are no filters related to a specific property like the other ones.
- *
- * What to do with things like rootWithContextContains?
- * Do we think they should start with an underscore (because root is no property)?
- * We could forbid the user to configure filters with arbitrary names and say:
- *  * your filter has to start with an underscore
- *  * OR it has to start with a property name, followed by an underscore and then some capitals
- *    to help 'custom filters' to also follow the '<property>_<operator>' spec.
- *
- * It could be that we'll provide more options in the mapping section of sri4node config
- * to control aliases and default values maybe (if they don't exist already)
- *
- * With rewriting, can we support easy-to-use params for everything with a start- and an enddate?
- * like _ACTIVE=true&_DATE=2021-09-07
- * can/should this be translated in (default date would be 'now') startDate_LTE=<now>&endDate_GTE=now
- * (in the case of dates we mstly assume that null means an open-ended period, so it's still running)
- * so endDate_GTEN (greater than or equal to or null)
- * (normalizing it to ?(startDate_GTE=...;startDate_ISNULL) is no option I guess)
- *
- * Why I use the term 'normalized url':
- * https://en.wikipedia.org/wiki/Canonical_form#Computing
- * "In computing, the reduction of data to any kind of canonical form is commonly called data normalization."
- * also check: https://en.wikipedia.org/wiki/Canonical_form
- *
- * @param {object} sri4nodeConfigObject the sri4node config (and mainly the mapping section)
- *                                      holds most info we need to know
- * @param {boolean} flat if true, will generate a 'flat' parseTree, otherwise a non-flat parseTree
- *                       (filters grouped per type) will be generated
- */
-function hrefToParsedObjectFactory(
-  sriConfig: TSriConfig = { resources: [], databaseConnectionParameters: {} },
-  flat = false,
-) {
-  const parseQueryStringPartByPart = "PART_BY_PART" as "NORMAL" | "PART_BY_PART" | "VALUES_APART"; // 'PARTBYPART';
+// /**
+//  * This factory function will return a function that can parse an href
+//  * into an object containing the parseTree, and a normalizedUrl.
+//  *
+//  * This function should change the given href into an object
+//  * - that contains the "parse tree" (a translation of the url into a data structure
+//  *   that expresses what it does)
+//  * - [MAYBE] that also contains a translated URL object that should be easier to handle
+//  *   later on in all the processes because all the defaults have been explicitly
+//  *   applied, and all the 'stupid' url prameters have been translated into parameters
+//  *   more closely aligned with what sri4node and sri-query spec should support by default.
+//  *
+//  * Examples:
+//  *  * /persons would become /persons?$$meta.deleted_IN=false&_LIMIT=30
+//  *  * /persons?hrefs=1,2,3 would become
+//  *    /persons?$$meta.deleted_IN=false&$$meta.permalink_IN=1,2,3&_LIMIT=30
+//  *  * /persons?$$meta.deleted=any would become /persons?$$meta.deleted_IN=false,true&_LIMIT=30
+//  *  * and maybe also sort the query params + for 'lists' (href_IN=B,C,A) we could even sort the list itself
+//  *    tag_IN=B,C,A => tag_IN=A,B,C
+//  *  * limit=* and expand is NONE => _EXPAND=NONE (and no limit clause as we want all the results)
+//  *  * froms => from.href_IN
+//  *  * fromTypes => (from.href).type_IN ??? can we invent a proper default for this?
+//  *  * orderBy is by default on key I think (needed to make keyOffset work properly)
+//  *  * we could imagine that booleanPropGreater=false and booleanPropGreaterOrEqual=false could be
+//  *    rewritten to booleanProp_IN=true (and a lot of other variations)
+//  *  * should omit be rewritten to _OMIT, or to a positive selector like _INCLUDEFIELDS=...
+//  *
+//  * This way, there is no other place in the code where we should take into account
+//  * default values for certain parameters (like limit & $$meta.deleted).
+//  * Also: everything is translated into a format that we'd like to support in the futere
+//  * where all the 'operators' are visually more clearly separated from the property names.
+//  * key_IN is easier to understand than keys or keyIn
+//  * birthDate_GT is easier to understand than birthDateGreater
+//  *
+//  * This also makes things easier to optimize (for example sri4node security plugin would become
+//  * easier with less exceptions, especially for $$meta.deleted=any) because after nomalisation
+//  * /persons and /persons?$$meta.deleted=false will be the same.
+//  *
+//  * But the good thing is that all the 'old' stuff is still supported, so we stay backwards
+//  * compatible, while allowing the API's to evolve into a more mature way of querying.
+//  * Also, by prefixing all 'non-filtering' query params with an _ like _LIMIT or _OFFSET,
+//  * it is more clear that these are no filters related to a specific property like the other ones.
+//  *
+//  * What to do with things like rootWithContextContains?
+//  * Do we think they should start with an underscore (because root is no property)?
+//  * We could forbid the user to configure filters with arbitrary names and say:
+//  *  * your filter has to start with an underscore
+//  *  * OR it has to start with a property name, followed by an underscore and then some capitals
+//  *    to help 'custom filters' to also follow the '<property>_<operator>' spec.
+//  *
+//  * It could be that we'll provide more options in the mapping section of sri4node config
+//  * to control aliases and default values maybe (if they don't exist already)
+//  *
+//  * With rewriting, can we support easy-to-use params for everything with a start- and an enddate?
+//  * like _ACTIVE=true&_DATE=2021-09-07
+//  * can/should this be translated in (default date would be 'now') startDate_LTE=<now>&endDate_GTE=now
+//  * (in the case of dates we mstly assume that null means an open-ended period, so it's still running)
+//  * so endDate_GTEN (greater than or equal to or null)
+//  * (normalizing it to ?(startDate_GTE=...;startDate_ISNULL) is no option I guess)
+//  *
+//  * Why I use the term 'normalized url':
+//  * https://en.wikipedia.org/wiki/Canonical_form#Computing
+//  * "In computing, the reduction of data to any kind of canonical form is commonly called data normalization."
+//  * also check: https://en.wikipedia.org/wiki/Canonical_form
+//  *
+//  * @param {object} sri4nodeConfigObject the sri4node config (and mainly the mapping section)
+//  *                                      holds most info we need to know
+//  * @param {boolean} flat if true, will generate a 'flat' parseTree, otherwise a non-flat parseTree
+//  *                       (filters grouped per type) will be generated
+//  */
+// function hrefToParsedObjectFactory(
+//   sriConfig: TSriConfig = { resources: [], databaseConnectionParameters: {} },
+//   flat = false,
+// ) {
+//   const parseQueryStringPartByPart = "PART_BY_PART" as "NORMAL" | "PART_BY_PART" | "VALUES_APART"; // 'PARTBYPART';
 
-  // assuming sriConfig will always be the same, we optimize with
-  // some simple memoization of a few calculated helper data structures
-  if (hrefToParsedObjectFactoryThis.sriConfig !== sriConfig) {
-    try {
-      hrefToParsedObjectFactoryThis.sriConfig = sriConfig;
-      hrefToParsedObjectFactoryThis.mappingByPathMap = Object.fromEntries(
-        sriConfig.resources.map((r) => [r.type, r]),
-      );
-      hrefToParsedObjectFactoryThis.flattenedJsonSchemaByPathMap = Object.fromEntries(
-        sriConfig.resources.map((r) => [r.type, schemaUtils.flattenJsonSchema(r.schema)]),
-      );
-      hrefToParsedObjectFactoryThis.flatQueryStringParserByPathMap = Object.fromEntries(
-        sriConfig.resources.map((r) => {
-          const grammar = flatUrlParser.generateFlatQueryStringParserGrammar(
-            hrefToParsedObjectFactoryThis.flattenedJsonSchemaByPathMap[r.type],
-          );
-          try {
-            // console.log(`${r.type} GRAMMAR`);
-            // console.log(`=================`);
-            // console.log(grammar);
-            switch (parseQueryStringPartByPart) {
-              case "NORMAL":
-                return [r.type, generateQueryStringParser(grammar)];
-              case "PART_BY_PART":
-                return [r.type, generateQueryStringParser(grammar, ["QueryStringPart"])];
-              case "VALUES_APART":
-                return [
-                  r.type,
-                  {
-                    filterParser: generateQueryStringParser(grammar, ["FilterName"]),
-                    singleValueParser: generateQueryStringParser(grammar, ["SingleValue"]),
-                    multiValueParser: generateQueryStringParser(grammar, ["MultiValue"]),
-                  },
-                ];
-              default:
-                throw new Error(
-                  `parseQueryStringPartByPart has an unsupported value (${parseQueryStringPartByPart})`,
-                );
-            }
-          } catch (e) {
-            console.log(pegSyntaxErrorToErrorMessage(e, grammar));
-            throw e;
-          }
-        }),
-      );
-      hrefToParsedObjectFactoryThis.nonFlatQueryStringParserByPathMap = Object.fromEntries(
-        sriConfig.resources.map((r) => {
-          // const grammar = generateNonFlatQueryStringParserGrammar(hrefToParsedObjectFactoryThis.flattenedJsonSchemaByPathMap[r.type], sriConfig);
-          try {
-            // return [r.type, generateQueryStringParser(grammar)];
-            // sriConfigDefaults?:{ defaultlimit: number, [k:string]: any }, sriConfigResourceDefinition?:ResourceDefinition, allowedStartRules
-            return [r.type, generateNonFlatQueryStringParser(sriConfig, r)];
-          } catch (e) {
-            // console.log(pegSyntaxErrorToErrorMessage(e, grammar));
-            console.log(pegSyntaxErrorToErrorMessage(e));
-            throw e;
-          }
-        }),
-      );
-    } catch (e) {
-      delete hrefToParsedObjectFactoryThis.sriConfig;
-      console.log("Uh oh, something went wrong while setting up flattenedJsonSchema and parsers");
-      console.log(pegSyntaxErrorToErrorMessage(e));
-      throw e;
-    }
-  }
+//   // assuming sriConfig will always be the same, we optimize with
+//   // some simple memoization of a few calculated helper data structures
+//   if (hrefToParsedObjectFactoryThis.sriConfig !== sriConfig) {
+//     try {
+//       hrefToParsedObjectFactoryThis.sriConfig = sriConfig;
+//       hrefToParsedObjectFactoryThis.mappingByPathMap = Object.fromEntries(
+//         sriConfig.resources.map((r) => [r.type, r]),
+//       );
+//       hrefToParsedObjectFactoryThis.flattenedJsonSchemaByPathMap = Object.fromEntries(
+//         sriConfig.resources.map((r) => [r.type, schemaUtils.flattenJsonSchema(r.schema)]),
+//       );
+//       hrefToParsedObjectFactoryThis.flatQueryStringParserByPathMap = Object.fromEntries(
+//         sriConfig.resources.map((r) => {
+//           const grammar = flatUrlParser.generateFlatQueryStringParserGrammar(
+//             hrefToParsedObjectFactoryThis.flattenedJsonSchemaByPathMap[r.type],
+//           );
+//           try {
+//             switch (parseQueryStringPartByPart) {
+//               case "NORMAL":
+//                 return [r.type, generateQueryStringParser(grammar)];
+//               case "PART_BY_PART":
+//                 return [r.type, generateQueryStringParser(grammar, ["QueryStringPart"])];
+//               case "VALUES_APART":
+//                 return [
+//                   r.type,
+//                   {
+//                     filterParser: generateQueryStringParser(grammar, ["FilterName"]),
+//                     singleValueParser: generateQueryStringParser(grammar, ["SingleValue"]),
+//                     multiValueParser: generateQueryStringParser(grammar, ["MultiValue"]),
+//                   },
+//                 ];
+//               default:
+//                 throw new Error(
+//                   `parseQueryStringPartByPart has an unsupported value (${parseQueryStringPartByPart})`,
+//                 );
+//             }
+//           } catch (e) {
+//             console.log(pegSyntaxErrorToErrorMessage(e, grammar));
+//             throw e;
+//           }
+//         }),
+//       );
+//       hrefToParsedObjectFactoryThis.nonFlatQueryStringParserByPathMap = Object.fromEntries(
+//         sriConfig.resources.map((r) => {
+//           // const grammar = generateNonFlatQueryStringParserGrammar(hrefToParsedObjectFactoryThis.flattenedJsonSchemaByPathMap[r.type], sriConfig);
+//           try {
+//             // return [r.type, generateQueryStringParser(grammar)];
+//             // sriConfigDefaults?:{ defaultlimit: number, [k:string]: any }, sriConfigResourceDefinition?:ResourceDefinition, allowedStartRules
+//             return [r.type, generateNonFlatQueryStringParser(sriConfig, r)];
+//           } catch (e) {
+//             console.log(pegSyntaxErrorToErrorMessage(e));
+//             throw e;
+//           }
+//         }),
+//       );
+//     } catch (e) {
+//       delete hrefToParsedObjectFactoryThis.sriConfig;
+//       console.log("Uh oh, something went wrong while setting up flattenedJsonSchema and parsers");
+//       console.log(pegSyntaxErrorToErrorMessage(e));
+//       throw e;
+//     }
+//   }
 
-  if (flat) {
-    return function hrefToFlatParsedObject(href: string) {
-      const urlToWorkOn = new URL(`https://domain.com${href}`);
-      const searchParamsToWorkOn = urlToWorkOn.searchParams;
+//   if (flat) {
+//     return function hrefToFlatParsedObject(href: string) {
+//       const urlToWorkOn = new URL(`https://domain.com${href}`);
+//       const searchParamsToWorkOn = urlToWorkOn.searchParams;
 
-      const flatQueryStringParser =
-        hrefToParsedObjectFactoryThis.flatQueryStringParserByPathMap[urlToWorkOn.pathname];
-      try {
-        const parseTree = {
-          NORMAL: () => flatQueryStringParser.parse(searchParamsToWorkOn.toString()),
-          PART_BY_PART: () =>
-            [...searchParamsToWorkOn.entries()].map(([k, v]) =>
-              flatQueryStringParser.parse(`${encodeURIComponent(k)}=${encodeURIComponent(v)}`),
-            ),
-          // TODO !!!
-          VALUES_APART: () =>
-            [...searchParamsToWorkOn.entries()].map(([k, v]) => {
-              const { expectedValue, ...parsedFilter } = flatQueryStringParser.filterParser.parse(
-                encodeURIComponent(k),
-              );
-              // now that we know if the expected input is an array or not, we can parse it as such
-              const value = flatQueryStringParser.valueParser.parse(encodeURIComponent(v), [
-                expectedValue.inputShouldBeArray ? "MultiValue" : "SingleValue",
-              ]);
-              return { ...parsedFilter, value };
-            }),
-        }[parseQueryStringPartByPart]();
+//       const flatQueryStringParser =
+//         hrefToParsedObjectFactoryThis.flatQueryStringParserByPathMap[urlToWorkOn.pathname];
+//       try {
+//         const parseTree = {
+//           NORMAL: () => flatQueryStringParser.parse(searchParamsToWorkOn.toString()),
+//           PART_BY_PART: () =>
+//             [...searchParamsToWorkOn.entries()].map(([k, v]) =>
+//               flatQueryStringParser.parse(`${encodeURIComponent(k)}=${encodeURIComponent(v)}`),
+//             ),
+//           // TODO !!!
+//           VALUES_APART: () =>
+//             [...searchParamsToWorkOn.entries()].map(([k, v]) => {
+//               const { expectedValue, ...parsedFilter } = flatQueryStringParser.filterParser.parse(
+//                 encodeURIComponent(k),
+//               );
+//               // now that we know if the expected input is an array or not, we can parse it as such
+//               const value = flatQueryStringParser.valueParser.parse(encodeURIComponent(v), [
+//                 expectedValue.inputShouldBeArray ? "MultiValue" : "SingleValue",
+//               ]);
+//               return { ...parsedFilter, value };
+//             }),
+//         }[parseQueryStringPartByPart]();
 
-        const missingDefaultsParseTree = generateMissingDefaultsForParseTree(
-          parseTree,
-          hrefToParsedObjectFactoryThis.mappingByPathMap[urlToWorkOn.pathname],
-        );
+//         const missingDefaultsParseTree = generateMissingDefaultsForParseTree(
+//           parseTree,
+//           hrefToParsedObjectFactoryThis.mappingByPathMap[urlToWorkOn.pathname],
+//         );
 
-        // validateQueryParam(
-        //   '_LIMIT',
-        //   limit => limit < (mapping.maxlimit || MAX_LIMIT),
-        //   limit => `Limit of ${limit} is higher than configured max limit of ${mapping.maxlimit}`
-        // );
+//         // validateQueryParam(
+//         //   '_LIMIT',
+//         //   limit => limit < (mapping.maxlimit || MAX_LIMIT),
+//         //   limit => `Limit of ${limit} is higher than configured max limit of ${mapping.maxlimit}`
+//         // );
 
-        // validateQueryParam(
-        //   '_EXPANSION',
-        //   expansion => ['NONE','FULL','SUMMARY'].includes(expansion),
-        //   expansion => `_EXPAND=${expansion} is not one of 'NONE','FULL','SUMMARY'`,
-        // );
+//         // validateQueryParam(
+//         //   '_EXPANSION',
+//         //   expansion => ['NONE','FULL','SUMMARY'].includes(expansion),
+//         //   expansion => `_EXPAND=${expansion} is not one of 'NONE','FULL','SUMMARY'`,
+//         // );
 
-        const normalizedParseTree = sortUrlQueryParamParseTree([
-          ...parseTree,
-          ...missingDefaultsParseTree,
-        ])
-          // remove 'expectedValue' to make sure tests still work
-          .map((x) => {
-            const { expectedValue: _expectedValue, ...rest } = x;
-            return rest;
-          });
+//         const normalizedParseTree = sortUrlQueryParamParseTree([
+//           ...parseTree,
+//           ...missingDefaultsParseTree,
+//         ])
+//           // remove 'expectedValue' to make sure tests still work
+//           .map((x) => {
+//             const { expectedValue: _expectedValue, ...rest } = x;
+//             return rest;
+//           });
 
-        const parsedUrlObject = {
-          parseTree: normalizedParseTree,
-          // TODO normalizedUrl: urlQueryStringParseTreeToNormalizedURLSearchParams(parseTree),
-        };
+//         const parsedUrlObject = {
+//           parseTree: normalizedParseTree,
+//           // TODO normalizedUrl: urlQueryStringParseTreeToNormalizedURLSearchParams(parseTree),
+//         };
 
-        return parsedUrlObject;
-      } catch (e) {
-        // console.log('href parse error', e.message, e);
-        console.log(pegSyntaxErrorToErrorMessage(e, searchParamsToWorkOn.toString()));
-        throw e;
-      }
-    };
-  }
+//         return parsedUrlObject;
+//       } catch (e) {
+//         console.log(pegSyntaxErrorToErrorMessage(e, searchParamsToWorkOn.toString()));
+//         throw e;
+//       }
+//     };
+//   }
 
-  return function hrefToNonFlatParsedObject(href: string) {
-    const urlToWorkOn = new URL(href, "https://domain.com");
-    const searchParamsToWorkOn = urlToWorkOn.searchParams;
+//   return function hrefToNonFlatParsedObject(href: string) {
+//     const urlToWorkOn = new URL(href, "https://domain.com");
+//     const searchParamsToWorkOn = urlToWorkOn.searchParams;
 
-    const nonFlatQueryStringParser =
-      hrefToParsedObjectFactoryThis.nonFlatQueryStringParserByPathMap[urlToWorkOn.pathname];
-    try {
-      const parseTree = nonFlatQueryStringParser.parse(searchParamsToWorkOn.toString());
+//     const nonFlatQueryStringParser =
+//       hrefToParsedObjectFactoryThis.nonFlatQueryStringParserByPathMap[urlToWorkOn.pathname];
+//     try {
+//       const parseTree = nonFlatQueryStringParser.parse(searchParamsToWorkOn.toString());
 
-      // validateQueryParam(
-      //   '_LIMIT',
-      //   limit => limit < (mapping.maxlimit || MAX_LIMIT),
-      //   limit => `Limit of ${limit} is higher than configured max limit of ${mapping.maxlimit}`
-      // );
+//       // validateQueryParam(
+//       //   '_LIMIT',
+//       //   limit => limit < (mapping.maxlimit || MAX_LIMIT),
+//       //   limit => `Limit of ${limit} is higher than configured max limit of ${mapping.maxlimit}`
+//       // );
 
-      // validateQueryParam(
-      //   '_EXPANSION',
-      //   expansion => ['NONE','FULL','SUMMARY'].includes(expansion),
-      //   expansion => `_EXPAND=${expansion} is not one of 'NONE','FULL','SUMMARY'`,
-      // );
+//       // validateQueryParam(
+//       //   '_EXPANSION',
+//       //   expansion => ['NONE','FULL','SUMMARY'].includes(expansion),
+//       //   expansion => `_EXPAND=${expansion} is not one of 'NONE','FULL','SUMMARY'`,
+//       // );
 
-      const parsedUrlObject = {
-        parseTree,
-        // TODO normalizedUrl: urlQueryStringParseTreeToNormalizedURLSearchParams(parseTree),
-      };
+//       const parsedUrlObject = {
+//         parseTree,
+//         // TODO normalizedUrl: urlQueryStringParseTreeToNormalizedURLSearchParams(parseTree),
+//       };
 
-      return parsedUrlObject;
-    } catch (e) {
-      // console.log('href parse error', e.message, e);
-      console.log(pegSyntaxErrorToErrorMessage(e, searchParamsToWorkOn.toString()));
-      throw e;
-    }
-  };
-}
+//       return parsedUrlObject;
+//     } catch (e) {
+//       console.log(pegSyntaxErrorToErrorMessage(e, searchParamsToWorkOn.toString()));
+//       throw e;
+//     }
+//   };
+// }
 
 /**
  * @param sriRequest
@@ -570,11 +562,7 @@ function getParentSriRequest(sriRequest: TSriRequest, recurse = false) {
 }
 
 function installEMT(app: Application) {
-  app.use(
-    emt.init((_req: Express.Request, _res: Express.Response) => {
-      // Do nothing (empty function provided to avoid stdout logging for each request)
-    }),
-  );
+  app.use(emt.init());
   return emt;
 }
 
@@ -838,11 +826,11 @@ function checkSriConfigWithDb(
           .map((c) => c.toLowerCase())
           .indexOf(key.toLowerCase());
         if (caseInsensitiveIndex >= 0) {
-          console.error(
+          error(
             `\n[CONFIGURATION PROBLEM] No database column found for property '${key}' as specified in sriConfig of resource '${resourceMapping.type}'. It is probably a case mismatch because we did find a column named '${dbFields[caseInsensitiveIndex]}'instead.`,
           );
         } else {
-          console.error(
+          error(
             `\n[CONFIGURATION PROBLEM] No database column found for property '${key}' as specified in sriConfig of resource '${
               resourceMapping.type
             }'. All available column names are ${dbFields.join(", ")}`,
@@ -887,7 +875,7 @@ function transformObjectToRow(
         row[key] = refKey;
       } else {
         const msg = `Faulty reference detected [${permalink}], detected [${refType}] expected [${expectedType}].`;
-        console.log(msg);
+        debug("general", msg);
         throw new SriError({
           status: 409,
           errors: [{ code: "faulty.reference", msg }],
@@ -1031,7 +1019,8 @@ async function pgConnect(sri4nodeConfig: TSriConfig) {
     ...sri4nodeConfig.databaseConnectionParameters,
   };
 
-  console.log(
+  debug(
+    "general",
     `Using database connection object : [${JSON.stringify(maskDatabaseConnectionParameters(cn))}]`,
   );
 
@@ -1185,9 +1174,9 @@ async function startTransaction(
       eventEmitter.on("txDone", (err) => {
         // ignore undefined error, happens at
         if (!resolved) {
-          console.log("GOT ERROR:");
-          console.log(err);
-          console.log(JSON.stringify(err));
+          error("GOT ERROR:");
+          error(err);
+          error(JSON.stringify(err));
           reject(err);
         }
       });
@@ -1747,8 +1736,8 @@ export {
   debugAnyChannelAllowed,
   debug,
   error,
-  sortUrlQueryParamParseTree,
-  hrefToParsedObjectFactory,
+  // sortUrlQueryParamParseTree,
+  // hrefToParsedObjectFactory,
   getParentSriRequest,
   installEMT,
   setServerTimingHdr,

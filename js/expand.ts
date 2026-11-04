@@ -42,7 +42,6 @@ async function executeSingleExpansion(
   resources: Array<TResourceDefinition>,
   expandpath: string,
 ) {
-  // console.log(expandpath)
   if (elements && elements.length > 0) {
     const { expand, recurse, recursepath } = checkRecurse(expandpath);
     if (!mapping.map?.[expand]) {

@@ -75,16 +75,7 @@ function calculate(req, res) {
   return report;
 }
 
-function report(req, res) {
-  if (OFF || !res._timer || !res._timer.times) return;
-
-  // report
-  console.log("------------------------------");
-  console.dir(calculate(req, res));
-  console.log("------------------------------");
-}
-
-function init(reporter) {
+function init() {
   return function (req, res, next) {
     if (OFF) return next();
 
@@ -94,12 +85,6 @@ function init(reporter) {
       last: now,
       times: {},
     };
-
-    reporter = typeof reporter === "function" ? reporter : report;
-
-    res.on("finish", function onResponseFinish() {
-      reporter(req, res);
-    });
 
     next();
   };

@@ -1,5 +1,5 @@
 import pMap from "p-map";
-import { errorAsCode, debug, stringifyError, setServerTimingHdr } from "./common";
+import { errorAsCode, debug, stringifyError, setServerTimingHdr, error } from "./common";
 import { SriError, TSriRequest } from "./typeDefinitions";
 
 async function applyHooks(
@@ -47,13 +47,13 @@ async function applyHooks(
       if (err instanceof SriError || err?.__proto__?.constructor?.name === "SriError") {
         throw err;
       } else {
-        console.log(
+        error(
           "_______________________ H O O K S - E R R O R _____________________________________________",
         );
-        console.log(err);
-        console.log(err.stack);
-        console.log(Object.prototype.toString.call(err));
-        console.log(
+        error(err);
+        error(err.stack);
+        error(Object.prototype.toString.call(err));
+        error(
           "___________________________________________________________________________________________",
         );
         throw new SriError({

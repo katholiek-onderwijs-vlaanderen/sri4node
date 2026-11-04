@@ -112,7 +112,7 @@ const ajv = new Ajv({
     warn: (output: string) => {
       debug("general", output);
     },
-    error: console.error,
+    error: error,
   },
 });
 addFormats(ajv);
@@ -339,7 +339,7 @@ const middlewareErrorWrapper = (fun) => async (req, resp) => {
 };
 
 process.on("unhandledRejection", (err) => {
-  console.log(err);
+  error(err);
   throw err;
 });
 
@@ -484,7 +484,7 @@ const expressWrapper = (
       if (reqId !== undefined) {
         resp.set("vsko-req-id", reqId);
       } else {
-        console.log("no reqId ???");
+        debug("warning", "no reqId ???");
       }
 
       // Before creating the inital SriRequest object, we need to generate a task/transaction !!!
@@ -724,7 +724,7 @@ const toArray = (resource, name) => {
   if (resource[name] === undefined) {
     resource[name] = [];
   } else if (resource[name] === null) {
-    console.log(`WARNING: handler '${name}' was set to 'null' -> assume []`);
+    debug("warning", `handler '${name}' was set to 'null' -> assume []`);
     resource[name] = [];
   } else if (!Array.isArray(resource[name])) {
     resource[name] = [resource[name]];
@@ -907,14 +907,14 @@ async function configure(app: Application, sriConfig: TSriConfig): Promise<TSriS
           resourceDefinition.validateKey = ajvWithCoerceTypes.compile(keyPropertyDefinition);
           resourceDefinition.validateSchema = ajv.compile(resourceDefinition.schema);
         } catch (err) {
-          console.error("===============================================================");
-          console.error(`Compiling JSON schema of ${resourceDefinition.type} failed:`);
-          console.error("");
-          console.error(`Schema: ${JSON.stringify(resourceDefinition.schema, null, 2)}`);
-          console.error("");
-          console.error(`Error: ${err.message}`);
-          console.error(`Error: ${err.stack}`);
-          console.error("===============================================================");
+          error("===============================================================");
+          error(`Compiling JSON schema of ${resourceDefinition.type} failed:`);
+          error("");
+          error(`Schema: ${JSON.stringify(resourceDefinition.schema, null, 2)}`);
+          error("");
+          error(`Error: ${err.message}`);
+          error(`Error: ${err.stack}`);
+          error("===============================================================");
           process.exit(1);
         }
       }
@@ -1038,7 +1038,7 @@ async function configure(app: Application, sriConfig: TSriConfig): Promise<TSriS
     global.sri4node_loaded_plugins = new Map();
 
     global.sri4node_install_plugin = async (plugin: TPluginConfig) => {
-      console.log(`Installing plugin ${util.inspect(plugin)}`);
+      debug("general", `Installing plugin ${util.inspect(plugin)}`);
       // load plugins with a uuid only once; backwards compatible with old system without uuid
       if (plugin.uuid !== undefined && global.sri4node_loaded_plugins.has(plugin.uuid)) {
         return;
@@ -1128,9 +1128,9 @@ async function configure(app: Application, sriConfig: TSriConfig): Promise<TSriS
       checkLogRoutesSecret,
       middlewareErrorWrapper((req, resp) => {
         const err = req.body;
-        console.log("Client side error :");
+        debug("error", "Client side error :");
         if (typeof err?.stack === "string") {
-          err.stack.split("\n").forEach((line) => console.log(line));
+          err.stack.split("\n").forEach((line) => debug("error", line));
         }
         resp.end();
       }),
@@ -1436,9 +1436,7 @@ async function configure(app: Application, sriConfig: TSriConfig): Promise<TSriS
                 ({ route, verb }) => route === crudPath && verb === method.toUpperCase(),
               );
               if (likeMatches.length === 0) {
-                console.log(
-                  `\nWARNING: customRoute like ${crudPath} - ${method} not found => ignored.\n`,
-                );
+                debug("warning", `customRoute like ${crudPath} - ${method} not found => ignored.`);
               } else {
                 const { verb, func, streaming, readOnly } = likeMatches[0];
                 acc.push({
@@ -1735,7 +1733,7 @@ async function configure(app: Application, sriConfig: TSriConfig): Promise<TSriS
                     await plugin.close(resolvedSriConfig, dbW);
                   }
                 } catch (err) {
-                  console.error(`Error closing plugin ${plugin.uuid}: ${err}`);
+                  error(`Error closing plugin ${plugin.uuid}: ${err}`);
                 } finally {
                   if (plugin.uuid) {
                     alreadyClosed.add(plugin.uuid);
@@ -1786,15 +1784,16 @@ async function configure(app: Application, sriConfig: TSriConfig): Promise<TSriS
     app.get("/", (_req: Request, res: Response) => res.redirect("/resources"));
 
     listRegisteredRoutes(app);
-    console.log(
+    debug(
+      "general",
       "___________________________ SRI4NODE INITIALIZATION DONE _____________________________",
     );
     return sriServerInstance;
   } catch (err) {
-    console.error(
+    error(
       "___________________________ SRI4NODE INITIALIZATION ERROR _____________________________",
     );
-    console.error(err);
+    error(err);
     process.exit(1);
   }
 }

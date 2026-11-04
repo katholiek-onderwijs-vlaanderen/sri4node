@@ -28,202 +28,6 @@ import stream, { Readable } from "stream";
 import _ from "lodash";
 import { trace, context } from "@opentelemetry/api";
 
-// js/schemaUtils.ts
-var schemaUtils_exports = {};
-__export(schemaUtils_exports, {
-  array: () => array,
-  belgianzipcode: () => belgianzipcode,
-  boolean: () => boolean,
-  email: () => email,
-  enumeration: () => enumeration,
-  flattenJsonSchema: () => flattenJsonSchema,
-  guid: () => guid,
-  integer: () => integer,
-  numeric: () => numeric,
-  patchSchemaToDisallowAdditionalProperties: () => patchSchemaToDisallowAdditionalProperties,
-  permalink: () => permalink,
-  phone: () => phone,
-  string: () => string,
-  timestamp: () => timestamp,
-  url: () => url
-});
-function flattenJsonSchema(jsonSchema, pathToCurrent = []) {
-  if (jsonSchema.type === "object") {
-    const retVal = {};
-    Object.entries(jsonSchema.properties || {}).forEach(([pName, pSchema]) => {
-      Object.assign(retVal, flattenJsonSchema(pSchema, [...pathToCurrent, pName]));
-    });
-    return retVal;
-  }
-  if (jsonSchema.type === "array") {
-    const retVal = {};
-    if (Array.isArray(jsonSchema.items)) {
-      jsonSchema.items?.forEach((pSchema) => {
-        Object.assign(retVal, flattenJsonSchema(pSchema, [...pathToCurrent, "[*]"]));
-      });
-    } else if (jsonSchema.items) {
-      Object.assign(retVal, flattenJsonSchema(jsonSchema.items, [...pathToCurrent, "[*]"]));
-    }
-    return retVal;
-  }
-  const flattenedName = pathToCurrent.reduce((a, c) => {
-    if (c === "[*]") {
-      return `${a}${c}`;
-    }
-    return `${a}.${c}`;
-  });
-  return { [flattenedName]: jsonSchema };
-}
-function permalink(type, description) {
-  const name = type.substring(1);
-  return {
-    type: "object",
-    properties: {
-      href: {
-        type: "string",
-        pattern: `^/${name}/[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$`,
-        description
-      }
-    },
-    required: ["href"]
-  };
-}
-function string(description, min, max, pattern) {
-  const ret = {
-    type: "string",
-    description
-  };
-  if (min) {
-    ret.minLength = min;
-  }
-  if (max) {
-    ret.maxLength = max;
-  }
-  if (pattern) {
-    if (Array.isArray(pattern)) {
-      ret.oneOf = pattern.map((p) => ({ pattern: p }));
-    } else {
-      ret.pattern = pattern;
-    }
-  }
-  return ret;
-}
-function numeric(description, min, max) {
-  const ret = {
-    type: "number",
-    description
-  };
-  if (min || min === 0) {
-    ret.minimum = min;
-  }
-  if (max) {
-    ret.maximum = max;
-  }
-  return ret;
-}
-function integer(description, min, max) {
-  const ret = {
-    type: "integer",
-    description
-  };
-  if (min || min === 0) {
-    ret.minimum = min;
-  }
-  if (max) {
-    ret.maximum = max;
-  }
-  return ret;
-}
-function email(description) {
-  return {
-    type: "string",
-    format: "email",
-    minLength: 1,
-    maxLength: 254,
-    description
-  };
-}
-function url(description) {
-  return {
-    type: "string",
-    minLength: 1,
-    maxLength: 2e3,
-    format: "uri",
-    description
-  };
-}
-function belgianzipcode(description) {
-  return {
-    type: "string",
-    pattern: "^[0-9][0-9][0-9][0-9]$",
-    description
-  };
-}
-function phone(description) {
-  return {
-    type: "string",
-    pattern: "^[0-9]*$",
-    minLength: 9,
-    maxLength: 10,
-    description
-  };
-}
-function guid(description) {
-  return {
-    type: "string",
-    description,
-    pattern: "^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$"
-  };
-}
-function timestamp(description) {
-  return {
-    type: "string",
-    format: "date-time",
-    description
-  };
-}
-function boolean(description) {
-  return {
-    type: "boolean",
-    description
-  };
-}
-function array(description, type) {
-  const ret = {
-    type: "array",
-    description
-  };
-  if (type !== void 0) {
-    if (type instanceof Object) {
-      ret.items = { ...type };
-    } else {
-      ret.items = { type };
-    }
-  }
-  return ret;
-}
-function enumeration(description, values) {
-  const ret = {
-    type: "string",
-    description,
-    enum: values
-  };
-  return ret;
-}
-function patchSchemaToDisallowAdditionalProperties(schema) {
-  const patchedSchema = { ...schema };
-  if (patchedSchema.properties && patchedSchema.additionalProperties === void 0) {
-    patchedSchema.additionalProperties = false;
-    patchedSchema.properties = Object.fromEntries(
-      Object.entries(patchedSchema.properties).map((e) => [
-        e[0],
-        patchSchemaToDisallowAdditionalProperties(e[1])
-      ])
-    );
-  }
-  return patchedSchema;
-}
-
 // js/typeDefinitions.ts
 var SriError = class {
   /**
@@ -263,15 +67,11 @@ function isStreamingCustomRouteDefinition(cr) {
   return "streamingHandler" in cr;
 }
 
-// js/url_parsing/non_flat_url_parser.ts
-import peggy from "peggy";
-
 // js/common.ts
-import url2 from "url";
+import url from "url";
 import EventEmitter from "events";
 import pEvent from "p-event";
 import path from "path";
-import peggy2 from "peggy";
 
 // js/requestContext.ts
 import { AsyncLocalStorage } from "async_hooks";
@@ -336,37 +136,31 @@ function instrument(middleware, name) {
   });
 }
 function calculate(req, res) {
-  const report2 = {
+  const report = {
     request: { url: req.url, headers: req.headers },
     timers: { startup: { from_start: 0 } }
   };
   const reportedTimers = res._timer.times;
   function updateReport(timer) {
-    const reportNames = Object.keys(report2.timers);
+    const reportNames = Object.keys(report.timers);
     const lastReport = reportNames[reportNames.length - 1];
     if (typeof timer === "string") {
-      report2.timers[lastReport].took = reportedTimers[timer].last;
-      report2.timers[lastReport].from_start = reportedTimers[timer].from_start;
-      report2.timers[timer] = {};
+      report.timers[lastReport].took = reportedTimers[timer].last;
+      report.timers[lastReport].from_start = reportedTimers[timer].from_start;
+      report.timers[timer] = {};
     } else {
       const now2 = Date.now();
-      report2.timers[lastReport].took = now2 - timer.last;
-      report2.timers[lastReport].from_start = now2 - timer.start;
+      report.timers[lastReport].took = now2 - timer.last;
+      report.timers[lastReport].from_start = now2 - timer.start;
     }
   }
   Object.keys(reportedTimers).forEach(function(timer) {
     updateReport(timer);
   });
   updateReport(res._timer);
-  return report2;
+  return report;
 }
-function report(req, res) {
-  if (OFF || !res._timer || !res._timer.times) return;
-  console.log("------------------------------");
-  console.dir(calculate(req, res));
-  console.log("------------------------------");
-}
-function init(reporter) {
+function init() {
   return function(req, res, next) {
     if (OFF) return next();
     const now2 = Date.now();
@@ -375,10 +169,6 @@ function init(reporter) {
       last: now2,
       times: {}
     };
-    reporter = typeof reporter === "function" ? reporter : report;
-    res.on("finish", function onResponseFinish() {
-      reporter(req, res);
-    });
     next();
   };
 }
@@ -472,8 +262,7 @@ function getParentSriRequest(sriRequest, recurse = false) {
 }
 function installEMT(app) {
   app.use(
-    init((_req, _res) => {
-    })
+    init()
   );
   return express_middleware_timer_exports;
 }
@@ -490,9 +279,9 @@ function setServerTimingHdr(sriRequest, property, value2) {
 }
 function emtReportToServerTiming(req, res, sriRequest) {
   try {
-    const report2 = calculate(req, res);
-    Object.keys(report2.timers).forEach((timer) => {
-      const duration = report2.timers[timer].took;
+    const report = calculate(req, res);
+    Object.keys(report.timers).forEach((timer) => {
+      const duration = report.timers[timer].took;
       if (duration > 0 && timer !== "express-wrapper") {
         setServerTimingHdr(sriRequest, timer, duration);
       }
@@ -556,7 +345,7 @@ function urlToTypeAndKey(urlToParse) {
   if (typeof urlToParse !== "string") {
     throw new Error(`urlToTypeAndKey requires a string argument instead of ${urlToParse}`);
   }
-  const parsedUrl = url2.parse(urlToParse);
+  const parsedUrl = url.parse(urlToParse);
   const pathName = parsedUrl.pathname?.replace(/\/$/, "");
   const parts = pathName?.split("/");
   const type = _.initial(parts).join("/");
@@ -661,12 +450,12 @@ function checkSriConfigWithDb(sriConfig, informationSchema2) {
         const dbFields = Object.keys(informationSchema2[resourceMapping.type]).sort();
         const caseInsensitiveIndex = dbFields.map((c) => c.toLowerCase()).indexOf(key.toLowerCase());
         if (caseInsensitiveIndex >= 0) {
-          console.error(
+          error(
             `
 [CONFIGURATION PROBLEM] No database column found for property '${key}' as specified in sriConfig of resource '${resourceMapping.type}'. It is probably a case mismatch because we did find a column named '${dbFields[caseInsensitiveIndex]}'instead.`
           );
         } else {
-          console.error(
+          error(
             `
 [CONFIGURATION PROBLEM] No database column found for property '${key}' as specified in sriConfig of resource '${resourceMapping.type}'. All available column names are ${dbFields.join(", ")}`
           );
@@ -699,7 +488,7 @@ function transformObjectToRow(obj, resourceMapping, isNewResource) {
         row[key] = refKey;
       } else {
         const msg = `Faulty reference detected [${permalink2}], detected [${refType}] expected [${expectedType}].`;
-        console.log(msg);
+        debug("general", msg);
         throw new SriError({
           status: 409,
           errors: [{ code: "faulty.reference", msg }]
@@ -778,7 +567,8 @@ async function pgConnect(sri4nodeConfig) {
     // 4 hours
     ...sri4nodeConfig.databaseConnectionParameters
   };
-  console.log(
+  debug(
+    "general",
     `Using database connection object : [${JSON.stringify(maskDatabaseConnectionParameters(cn))}]`
   );
   return pgp(cn);
@@ -858,9 +648,9 @@ async function startTransaction(db, mode = new pgp.txMode.TransactionMode()) {
       });
       eventEmitter.on("txDone", (err) => {
         if (!resolved) {
-          console.log("GOT ERROR:");
-          console.log(err);
-          console.log(JSON.stringify(err));
+          error("GOT ERROR:");
+          error(err);
+          error(JSON.stringify(err));
           reject(err);
         }
       });
@@ -1248,7 +1038,7 @@ function findPropertyInJsonSchema(schema, propertyName) {
 import _2 from "lodash";
 import pMap3 from "p-map";
 import pEachSeries from "p-each-series";
-import url3 from "url";
+import url2 from "url";
 import JSONStream from "JSONStream";
 import EventEmitter2 from "events";
 import pEvent3 from "p-event";
@@ -1289,13 +1079,13 @@ async function applyHooks(type, functions, applyFun, sriRequest) {
       if (err instanceof SriError || err?.__proto__?.constructor?.name === "SriError") {
         throw err;
       } else {
-        console.log(
+        error(
           "_______________________ H O O K S - E R R O R _____________________________________________"
         );
-        console.log(err);
-        console.log(err.stack);
-        console.log(Object.prototype.toString.call(err));
-        console.log(
+        error(err);
+        error(err.stack);
+        error(Object.prototype.toString.call(err));
+        error(
           "___________________________________________________________________________________________"
         );
         throw new SriError({
@@ -1484,7 +1274,7 @@ async function phaseSyncedSettle(jobList, { concurrency, beforePhaseHooks } = {}
             return;
           }
         }
-        console.error(`
+        error(`
 ERROR: ${err} - ${JSON.stringify(err)}
 `);
       }
@@ -1568,9 +1358,9 @@ ERROR: ${err} - ${JSON.stringify(err)}
     await startNewPhase();
     return pSettle([...jobMap.values()].map((phaseSyncer) => phaseSyncer.jobPromise));
   } catch (err) {
-    console.warn("WARN: error in phase syncer");
-    console.warn(err);
-    console.warn(JSON.stringify(err));
+    error("Error in phase syncer");
+    error(err);
+    error(JSON.stringify(err));
     let sriError;
     if (err instanceof SriError || err?.__proto__?.constructor?.name === "SriError") {
       sriError = err;
@@ -1612,20 +1402,21 @@ var maxSubListLen = (a) => (
 );
 function matchHref(href, verb) {
   if (!verb) {
-    console.log(`No VERB stated for ${href}.`);
+    debug("warning", `No VERB stated for ${href}.`);
     throw new SriError({
       status: 400,
       errors: [{ code: "no.verb", msg: `No VERB stated for ${href}.` }]
     });
   }
-  const parsedUrl = url3.parse(href, true);
+  const parsedUrl = url2.parse(href, true);
   const queryParams = parsedUrl.query;
   const path2 = (parsedUrl.pathname || "").replace(/\/$/, "");
   const batchHandlerMap = global.sri4node_configuration.batchHandlerMap;
   const matches = (batchHandlerMap[verb] ?? []).map((handler2) => ({ handler: handler2, match: handler2.route.match(path2) })).filter(({ match }) => match !== false);
   if (matches.length > 1) {
-    console.log(
-      `WARNING: multiple handler functions match for batch request ${path2}. Only first will be used. Check configuration.`
+    debug(
+      "warning",
+      `multiple handler functions match for batch request ${path2}. Only first will be used. Check configuration.`
     );
   } else if (matches.length === 0) {
     throw new SriError({
@@ -2620,6 +2411,202 @@ function modifiedSince(value2, query, _parameter, _tx, _doCount, mapping, _urlPa
   return query;
 }
 
+// js/schemaUtils.ts
+var schemaUtils_exports = {};
+__export(schemaUtils_exports, {
+  array: () => array,
+  belgianzipcode: () => belgianzipcode,
+  boolean: () => boolean,
+  email: () => email,
+  enumeration: () => enumeration,
+  flattenJsonSchema: () => flattenJsonSchema,
+  guid: () => guid,
+  integer: () => integer,
+  numeric: () => numeric,
+  patchSchemaToDisallowAdditionalProperties: () => patchSchemaToDisallowAdditionalProperties,
+  permalink: () => permalink,
+  phone: () => phone,
+  string: () => string,
+  timestamp: () => timestamp,
+  url: () => url3
+});
+function flattenJsonSchema(jsonSchema, pathToCurrent = []) {
+  if (jsonSchema.type === "object") {
+    const retVal = {};
+    Object.entries(jsonSchema.properties || {}).forEach(([pName, pSchema]) => {
+      Object.assign(retVal, flattenJsonSchema(pSchema, [...pathToCurrent, pName]));
+    });
+    return retVal;
+  }
+  if (jsonSchema.type === "array") {
+    const retVal = {};
+    if (Array.isArray(jsonSchema.items)) {
+      jsonSchema.items?.forEach((pSchema) => {
+        Object.assign(retVal, flattenJsonSchema(pSchema, [...pathToCurrent, "[*]"]));
+      });
+    } else if (jsonSchema.items) {
+      Object.assign(retVal, flattenJsonSchema(jsonSchema.items, [...pathToCurrent, "[*]"]));
+    }
+    return retVal;
+  }
+  const flattenedName = pathToCurrent.reduce((a, c) => {
+    if (c === "[*]") {
+      return `${a}${c}`;
+    }
+    return `${a}.${c}`;
+  });
+  return { [flattenedName]: jsonSchema };
+}
+function permalink(type, description) {
+  const name = type.substring(1);
+  return {
+    type: "object",
+    properties: {
+      href: {
+        type: "string",
+        pattern: `^/${name}/[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$`,
+        description
+      }
+    },
+    required: ["href"]
+  };
+}
+function string(description, min, max, pattern) {
+  const ret = {
+    type: "string",
+    description
+  };
+  if (min) {
+    ret.minLength = min;
+  }
+  if (max) {
+    ret.maxLength = max;
+  }
+  if (pattern) {
+    if (Array.isArray(pattern)) {
+      ret.oneOf = pattern.map((p) => ({ pattern: p }));
+    } else {
+      ret.pattern = pattern;
+    }
+  }
+  return ret;
+}
+function numeric(description, min, max) {
+  const ret = {
+    type: "number",
+    description
+  };
+  if (min || min === 0) {
+    ret.minimum = min;
+  }
+  if (max) {
+    ret.maximum = max;
+  }
+  return ret;
+}
+function integer(description, min, max) {
+  const ret = {
+    type: "integer",
+    description
+  };
+  if (min || min === 0) {
+    ret.minimum = min;
+  }
+  if (max) {
+    ret.maximum = max;
+  }
+  return ret;
+}
+function email(description) {
+  return {
+    type: "string",
+    format: "email",
+    minLength: 1,
+    maxLength: 254,
+    description
+  };
+}
+function url3(description) {
+  return {
+    type: "string",
+    minLength: 1,
+    maxLength: 2e3,
+    format: "uri",
+    description
+  };
+}
+function belgianzipcode(description) {
+  return {
+    type: "string",
+    pattern: "^[0-9][0-9][0-9][0-9]$",
+    description
+  };
+}
+function phone(description) {
+  return {
+    type: "string",
+    pattern: "^[0-9]*$",
+    minLength: 9,
+    maxLength: 10,
+    description
+  };
+}
+function guid(description) {
+  return {
+    type: "string",
+    description,
+    pattern: "^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$"
+  };
+}
+function timestamp(description) {
+  return {
+    type: "string",
+    format: "date-time",
+    description
+  };
+}
+function boolean(description) {
+  return {
+    type: "boolean",
+    description
+  };
+}
+function array(description, type) {
+  const ret = {
+    type: "array",
+    description
+  };
+  if (type !== void 0) {
+    if (type instanceof Object) {
+      ret.items = { ...type };
+    } else {
+      ret.items = { type };
+    }
+  }
+  return ret;
+}
+function enumeration(description, values) {
+  const ret = {
+    type: "string",
+    description,
+    enum: values
+  };
+  return ret;
+}
+function patchSchemaToDisallowAdditionalProperties(schema) {
+  const patchedSchema = { ...schema };
+  if (patchedSchema.properties && patchedSchema.additionalProperties === void 0) {
+    patchedSchema.additionalProperties = false;
+    patchedSchema.properties = Object.fromEntries(
+      Object.entries(patchedSchema.properties).map((e) => [
+        e[0],
+        patchSchemaToDisallowAdditionalProperties(e[1])
+      ])
+    );
+  }
+  return patchedSchema;
+}
+
 // js/mapUtils.ts
 var mapUtils_exports = {};
 __export(mapUtils_exports, {
@@ -3385,8 +3372,8 @@ async function getRegularResource(phaseSyncer, tx, sriRequest, mapping) {
 function getSchemaValidationErrors(json, schema, validateSchema) {
   const valid = validateSchema(json);
   if (!valid) {
-    console.log("Schema validation revealed errors.");
-    console.log(validateSchema.errors);
+    debug("error", "Schema validation revealed errors.");
+    debug("error", validateSchema.errors);
     debug("trace", () => `JSON schema was : ${JSON.stringify(schema, null, 2)}`);
     debug("trace", () => `Document was : ${JSON.stringify(json, null, 2)}`);
     return (validateSchema.errors || []).map((e) => ({
@@ -3705,9 +3692,9 @@ async function patchRegularResource(phaseSyncer, tx, sriRequest, mapping) {
     return retVal;
   } catch (err) {
     if (err.constraint !== void 0) {
-      console.log("~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
-      console.log(err);
-      console.log("~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+      debug("error", "~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+      debug("error", err);
+      debug("error", "~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
       throw new SriError({
         status: 409,
         errors: [{ code: "db.constraint.violation", msg: err.detail }]
@@ -4389,7 +4376,7 @@ var ajv2 = new Ajv2({
     warn: (output) => {
       debug("general", output);
     },
-    error: console.error
+    error
   }
 });
 addFormats2(ajv2);
@@ -4544,7 +4531,7 @@ var middlewareErrorWrapper = (fun) => async (req, resp) => {
   }
 };
 process.on("unhandledRejection", (err) => {
-  console.log(err);
+  error(err);
   throw err;
 });
 var handleRequest = async (sriRequest, func, mapping) => {
@@ -4655,7 +4642,7 @@ var expressWrapper = (func, sriConfig, mapping, isStreamingRequest, isBatchReque
     if (reqId !== void 0) {
       resp.set("vsko-req-id", reqId);
     } else {
-      console.log("no reqId ???");
+      debug("warning", "no reqId ???");
     }
     const hrStartStartTransaction = process.hrtime();
     if (readOnly === true) {
@@ -4849,7 +4836,7 @@ var toArray = (resource2, name) => {
   if (resource2[name] === void 0) {
     resource2[name] = [];
   } else if (resource2[name] === null) {
-    console.log(`WARNING: handler '${name}' was set to 'null' -> assume []`);
+    debug("warning", `handler '${name}' was set to 'null' -> assume []`);
     resource2[name] = [];
   } else if (!Array.isArray(resource2[name])) {
     resource2[name] = [resource2[name]];
@@ -4982,14 +4969,14 @@ async function configure(app, sriConfig) {
           resourceDefinition.validateKey = ajvWithCoerceTypes.compile(keyPropertyDefinition);
           resourceDefinition.validateSchema = ajv2.compile(resourceDefinition.schema);
         } catch (err) {
-          console.error("===============================================================");
-          console.error(`Compiling JSON schema of ${resourceDefinition.type} failed:`);
-          console.error("");
-          console.error(`Schema: ${JSON.stringify(resourceDefinition.schema, null, 2)}`);
-          console.error("");
-          console.error(`Error: ${err.message}`);
-          console.error(`Error: ${err.stack}`);
-          console.error("===============================================================");
+          error("===============================================================");
+          error(`Compiling JSON schema of ${resourceDefinition.type} failed:`);
+          error("");
+          error(`Schema: ${JSON.stringify(resourceDefinition.schema, null, 2)}`);
+          error("");
+          error(`Error: ${err.message}`);
+          error(`Error: ${err.stack}`);
+          error("===============================================================");
           process.exit(1);
         }
       }
@@ -5081,7 +5068,7 @@ async function configure(app, sriConfig) {
     );
     global.sri4node_loaded_plugins = /* @__PURE__ */ new Map();
     global.sri4node_install_plugin = async (plugin) => {
-      console.log(`Installing plugin ${util.inspect(plugin)}`);
+      debug("general", `Installing plugin ${util.inspect(plugin)}`);
       if (plugin.uuid !== void 0 && global.sri4node_loaded_plugins.has(plugin.uuid)) {
         return;
       }
@@ -5148,9 +5135,9 @@ async function configure(app, sriConfig) {
       checkLogRoutesSecret,
       middlewareErrorWrapper((req, resp) => {
         const err = req.body;
-        console.log("Client side error :");
+        debug("error", "Client side error :");
         if (typeof err?.stack === "string") {
-          err.stack.split("\n").forEach((line) => console.log(line));
+          err.stack.split("\n").forEach((line) => debug("error", line));
         }
         resp.end();
       })
@@ -5400,10 +5387,9 @@ async function configure(app, sriConfig) {
                 ({ route, verb }) => route === crudPath && verb === method.toUpperCase()
               );
               if (likeMatches.length === 0) {
-                console.log(
-                  `
-WARNING: customRoute like ${crudPath} - ${method} not found => ignored.
-`
+                debug(
+                  "warning",
+                  `customRoute like ${crudPath} - ${method} not found => ignored.`
                 );
               } else {
                 const { verb, func, streaming, readOnly } = likeMatches[0];
@@ -5635,7 +5621,7 @@ WARNING: customRoute like ${crudPath} - ${method} not found => ignored.
                     await plugin.close(resolvedSriConfig, dbW);
                   }
                 } catch (err) {
-                  console.error(`Error closing plugin ${plugin.uuid}: ${err}`);
+                  error(`Error closing plugin ${plugin.uuid}: ${err}`);
                 } finally {
                   if (plugin.uuid) {
                     alreadyClosed.add(plugin.uuid);
@@ -5677,15 +5663,16 @@ WARNING: customRoute like ${crudPath} - ${method} not found => ignored.
     );
     app.get("/", (_req, res) => res.redirect("/resources"));
     listRegisteredRoutes(app);
-    console.log(
+    debug(
+      "general",
       "___________________________ SRI4NODE INITIALIZATION DONE _____________________________"
     );
     return sriServerInstance;
   } catch (err) {
-    console.error(
+    error(
       "___________________________ SRI4NODE INITIALIZATION ERROR _____________________________"
     );
-    console.error(err);
+    error(err);
     process.exit(1);
   }
 }

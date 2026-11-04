@@ -71,6 +71,8 @@ export type THttpMethod = "GET" | "PUT" | "DELETE" | "PATCH" | "POST";
  *   }
  */
 export interface TDebugChannelRegistry {
+  error: true;
+  warning: true;
   general: true;
   db: true;
   sql: true;

@@ -60,7 +60,7 @@ type TMatchedHref = {
  */
 function matchHref(href: string, verb: THttpMethod): TMatchedHref {
   if (!verb) {
-    console.log(`No VERB stated for ${href}.`);
+    debug("warning", `No VERB stated for ${href}.`);
     throw new SriError({
       status: 400,
       errors: [{ code: "no.verb", msg: `No VERB stated for ${href}.` }],
@@ -76,8 +76,9 @@ function matchHref(href: string, verb: THttpMethod): TMatchedHref {
     .filter(({ match }) => match !== false);
 
   if (matches.length > 1) {
-    console.log(
-      `WARNING: multiple handler functions match for batch request ${path}. Only first will be used. Check configuration.`,
+    debug(
+      "warning",
+      `multiple handler functions match for batch request ${path}. Only first will be used. Check configuration.`,
     );
   } else if (matches.length === 0) {
     throw new SriError({

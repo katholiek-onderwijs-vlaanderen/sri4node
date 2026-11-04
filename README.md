@@ -41,6 +41,13 @@ Logging can be enabled in the sri4node configuration by specifying the `logdebug
   - `mocha`: extra debug logging when running the mocha test suite
 - `statuses`: **optional**, a list with status codes; if specified, logging is only done for requests returning the specified statuses
 
+Plugins and applications using sri4node can also define their own logchannels which can also be enabled/disabled via the `channels` config parameter.
+
+Additionally there are also 2 logchannels defined which are always logged (regardless whether present in `channels` config parameter):
+
+- `error`: error messages related to request, is always logged
+- `warning`: warning messages related to request, is always logged
+
 An example:
 
 ```javascript
