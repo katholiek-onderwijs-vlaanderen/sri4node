@@ -246,7 +246,7 @@ function hrtimeToMilliseconds([seconds, nanoseconds]) {
   return seconds * 1e3 + nanoseconds / 1e6;
 }
 var isLogChannelEnabled = (channel) => {
-  return global.sri4node_configuration === void 0 || global.sri4node_configuration.logdebug && (global.sri4node_configuration.logdebug.channels === "all" || channel !== "all" && global.sri4node_configuration.logdebug.channels.has(channel));
+  return channel === "error" || channel === "warning" || global.sri4node_configuration === void 0 || global.sri4node_configuration.logdebug && (global.sri4node_configuration.logdebug.channels === "all" || channel !== "all" && global.sri4node_configuration.logdebug.channels.has(channel));
 };
 function logToJson(level, channel, reqId, message) {
   const span = import_api.trace.getSpan(import_api.context.active());
@@ -300,9 +300,7 @@ function getParentSriRequest(sriRequest, recurse = false) {
   return sriRequest.parentSriRequest ? recurse ? getParentSriRequest(sriRequest.parentSriRequest) : sriRequest.parentSriRequest : sriRequest;
 }
 function installEMT(app) {
-  app.use(
-    init()
-  );
+  app.use(init());
   return express_middleware_timer_exports;
 }
 function setServerTimingHdr(sriRequest, property, value2) {
@@ -527,7 +525,7 @@ function transformObjectToRow(obj, resourceMapping, isNewResource) {
         row[key] = refKey;
       } else {
         const msg = `Faulty reference detected [${permalink2}], detected [${refType}] expected [${expectedType}].`;
-        debug("general", msg);
+        debug("error", msg);
         throw new SriError({
           status: 409,
           errors: [{ code: "faulty.reference", msg }]
@@ -3412,7 +3410,7 @@ function getSchemaValidationErrors(json, schema, validateSchema) {
   const valid = validateSchema(json);
   if (!valid) {
     debug("error", "Schema validation revealed errors.");
-    debug("error", validateSchema.errors);
+    debug("error", () => JSON.stringify(validateSchema.errors));
     debug("trace", () => `JSON schema was : ${JSON.stringify(schema, null, 2)}`);
     debug("trace", () => `Document was : ${JSON.stringify(json, null, 2)}`);
     return (validateSchema.errors || []).map((e) => ({
@@ -5426,10 +5424,7 @@ async function configure(app, sriConfig) {
                 ({ route, verb }) => route === crudPath && verb === method.toUpperCase()
               );
               if (likeMatches.length === 0) {
-                debug(
-                  "warning",
-                  `customRoute like ${crudPath} - ${method} not found => ignored.`
-                );
+                debug("warning", `customRoute like ${crudPath} - ${method} not found => ignored.`);
               } else {
                 const { verb, func, streaming, readOnly } = likeMatches[0];
                 acc.push({

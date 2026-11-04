@@ -63,6 +63,8 @@ function hrtimeToMilliseconds([seconds, nanoseconds]: [number, number]): number 
 
 const isLogChannelEnabled = (channel: TDebugChannel | "all"): boolean => {
   return (
+    channel === "error" ||
+    channel === "warning" ||
     global.sri4node_configuration === undefined ||
     (global.sri4node_configuration.logdebug &&
       (global.sri4node_configuration.logdebug.channels === "all" ||
@@ -875,7 +877,7 @@ function transformObjectToRow(
         row[key] = refKey;
       } else {
         const msg = `Faulty reference detected [${permalink}], detected [${refType}] expected [${expectedType}].`;
-        debug("general", msg);
+        debug("error", msg);
         throw new SriError({
           status: 409,
           errors: [{ code: "faulty.reference", msg }],
