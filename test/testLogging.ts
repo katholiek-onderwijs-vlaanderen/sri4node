@@ -136,7 +136,6 @@ module.exports = function (httpClient: THttpClient) {
         body: { key: 100003, name: "a-name-that-should-not-be-logged" }, // nisCode is missing
         auth: "sabine",
       });
-      console.log("response", response);
       inspect.restore();
       assert.equal(response.status, 409);
       assert.ok(inspect.output.length > 0);
