@@ -10,5 +10,5 @@ declare function calculate(req: any, res: any): {
         };
     };
 };
-declare function init(reporter: any): (req: any, res: any, next: any) => any;
+declare function init(): (req: any, res: any, next: any) => any;
 export { instrument, init, calculate, };

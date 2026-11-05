@@ -49,86 +49,6 @@ declare const debugAnyChannelAllowed: TDebugLogFunction;
 declare const debug: (channel: TDebugChannel, output: (() => string) | string) => void;
 declare const error: TErrorLogFunction;
 /**
- * Will modify the parameter array into a sorted param array.
- *
- * @param {*} parseTree
- * @returns the in-place sorted parseTree
- */
-declare function sortUrlQueryParamParseTree(parseTree: any[]): any[];
-/**
- * This factory function will return a function that can parse an href
- * into an object containing the parseTree, and a normalizedUrl.
- *
- * This function should change the given href into an object
- * - that contains the "parse tree" (a translation of the url into a data structure
- *   that expresses what it does)
- * - [MAYBE] that also contains a translated URL object that should be easier to handle
- *   later on in all the processes because all the defaults have been explicitly
- *   applied, and all the 'stupid' url prameters have been translated into parameters
- *   more closely aligned with what sri4node and sri-query spec should support by default.
- *
- * Examples:
- *  * /persons would become /persons?$$meta.deleted_IN=false&_LIMIT=30
- *  * /persons?hrefs=1,2,3 would become
- *    /persons?$$meta.deleted_IN=false&$$meta.permalink_IN=1,2,3&_LIMIT=30
- *  * /persons?$$meta.deleted=any would become /persons?$$meta.deleted_IN=false,true&_LIMIT=30
- *  * and maybe also sort the query params + for 'lists' (href_IN=B,C,A) we could even sort the list itself
- *    tag_IN=B,C,A => tag_IN=A,B,C
- *  * limit=* and expand is NONE => _EXPAND=NONE (and no limit clause as we want all the results)
- *  * froms => from.href_IN
- *  * fromTypes => (from.href).type_IN ??? can we invent a proper default for this?
- *  * orderBy is by default on key I think (needed to make keyOffset work properly)
- *  * we could imagine that booleanPropGreater=false and booleanPropGreaterOrEqual=false could be
- *    rewritten to booleanProp_IN=true (and a lot of other variations)
- *  * should omit be rewritten to _OMIT, or to a positive selector like _INCLUDEFIELDS=...
- *
- * This way, there is no other place in the code where we should take into account
- * default values for certain parameters (like limit & $$meta.deleted).
- * Also: everything is translated into a format that we'd like to support in the futere
- * where all the 'operators' are visually more clearly separated from the property names.
- * key_IN is easier to understand than keys or keyIn
- * birthDate_GT is easier to understand than birthDateGreater
- *
- * This also makes things easier to optimize (for example sri4node security plugin would become
- * easier with less exceptions, especially for $$meta.deleted=any) because after nomalisation
- * /persons and /persons?$$meta.deleted=false will be the same.
- *
- * But the good thing is that all the 'old' stuff is still supported, so we stay backwards
- * compatible, while allowing the API's to evolve into a more mature way of querying.
- * Also, by prefixing all 'non-filtering' query params with an _ like _LIMIT or _OFFSET,
- * it is more clear that these are no filters related to a specific property like the other ones.
- *
- * What to do with things like rootWithContextContains?
- * Do we think they should start with an underscore (because root is no property)?
- * We could forbid the user to configure filters with arbitrary names and say:
- *  * your filter has to start with an underscore
- *  * OR it has to start with a property name, followed by an underscore and then some capitals
- *    to help 'custom filters' to also follow the '<property>_<operator>' spec.
- *
- * It could be that we'll provide more options in the mapping section of sri4node config
- * to control aliases and default values maybe (if they don't exist already)
- *
- * With rewriting, can we support easy-to-use params for everything with a start- and an enddate?
- * like _ACTIVE=true&_DATE=2021-09-07
- * can/should this be translated in (default date would be 'now') startDate_LTE=<now>&endDate_GTE=now
- * (in the case of dates we mstly assume that null means an open-ended period, so it's still running)
- * so endDate_GTEN (greater than or equal to or null)
- * (normalizing it to ?(startDate_GTE=...;startDate_ISNULL) is no option I guess)
- *
- * Why I use the term 'normalized url':
- * https://en.wikipedia.org/wiki/Canonical_form#Computing
- * "In computing, the reduction of data to any kind of canonical form is commonly called data normalization."
- * also check: https://en.wikipedia.org/wiki/Canonical_form
- *
- * @param {object} sri4nodeConfigObject the sri4node config (and mainly the mapping section)
- *                                      holds most info we need to know
- * @param {boolean} flat if true, will generate a 'flat' parseTree, otherwise a non-flat parseTree
- *                       (filters grouped per type) will be generated
- */
-declare function hrefToParsedObjectFactory(sriConfig?: TSriConfig, flat?: boolean): (href: string) => {
-    parseTree: any;
-};
-/**
  * @param sriRequest
  * @param recurse if set, return top sriRequest
  * @returns the parent sri request if it exists (otherwise the same request is returned!)
@@ -336,4 +256,4 @@ declare function generateSriRequest(expressRequest?: Express.Request | undefined
  *  if the property is not found
  */
 declare function findPropertyInJsonSchema(schema: JSONSchema4, propertyName: string): any;
-export { hrtimeToMilliseconds, isLogChannelEnabled, debugAnyChannelAllowed, debug, error, sortUrlQueryParamParseTree, hrefToParsedObjectFactory, getParentSriRequest, installEMT, setServerTimingHdr, emtReportToServerTiming, createDebugLogConfigObject, handleRequestDebugLog, urlToTypeAndKey, isUuid, parseResource, errorAsCode, typeToConfig, typeToMapping, sqlColumnNames, transformObjectToRow, transformRowToObject, pgInit, pgConnect, maskDatabaseConnectionParameters, pgExec, pgResult, createPreparedStatement, startTransaction, startTask, installVersionIncTriggerOnTable, getCountResult, tableFromMapping, isEqualSriObject, stringifyError, settleResultsToSriResults, createReadableStream, getParentSriRequestFromRequestMap, getPgp, generateSriRequest, checkSriConfigWithDb, findPropertyInJsonSchema, };
+export { hrtimeToMilliseconds, isLogChannelEnabled, debugAnyChannelAllowed, debug, error, getParentSriRequest, installEMT, setServerTimingHdr, emtReportToServerTiming, createDebugLogConfigObject, handleRequestDebugLog, urlToTypeAndKey, isUuid, parseResource, errorAsCode, typeToConfig, typeToMapping, sqlColumnNames, transformObjectToRow, transformRowToObject, pgInit, pgConnect, maskDatabaseConnectionParameters, pgExec, pgResult, createPreparedStatement, startTransaction, startTask, installVersionIncTriggerOnTable, getCountResult, tableFromMapping, isEqualSriObject, stringifyError, settleResultsToSriResults, createReadableStream, getParentSriRequestFromRequestMap, getPgp, generateSriRequest, checkSriConfigWithDb, findPropertyInJsonSchema, };

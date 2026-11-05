@@ -364,7 +364,7 @@ async function phaseSyncedSettle(
             return;
           }
         }
-        console.error(`\nERROR: ${err} - ${JSON.stringify(err)}\n`);
+        error(`\nERROR: ${err} - ${JSON.stringify(err)}\n`);
       }
     };
 
@@ -466,9 +466,9 @@ async function phaseSyncedSettle(
     await startNewPhase();
     return pSettle([...jobMap.values()].map((phaseSyncer) => phaseSyncer.jobPromise));
   } catch (err) {
-    console.warn("WARN: error in phase syncer");
-    console.warn(err);
-    console.warn(JSON.stringify(err));
+    error("Error in phase syncer");
+    error(err);
+    error(JSON.stringify(err));
     let sriError;
     if (err instanceof SriError || err?.__proto__?.constructor?.name === "SriError") {
       sriError = err;

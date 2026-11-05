@@ -3,6 +3,7 @@ import Ajv from "ajv";
 import addFormats from "ajv-formats";
 import jsonPatch, { Operation } from "fast-json-patch";
 import pMap from "p-map";
+import util from "util";
 import { SriError, TSriRequest, TBeforePhase, TResourceDefinition } from "./typeDefinitions";
 import {
   debug,
@@ -217,8 +218,8 @@ async function getRegularResource(
 function getSchemaValidationErrors(json, schema, validateSchema) {
   const valid = validateSchema(json);
   if (!valid) {
-    console.log("Schema validation revealed errors.");
-    console.log(validateSchema.errors);
+    debug("error", "Schema validation revealed errors.");
+    debug("error", () => JSON.stringify(validateSchema.errors));
     // the document can contain personal data, so only log it when explicitly asked for
     debug("trace", () => `JSON schema was : ${JSON.stringify(schema, null, 2)}`);
     debug("trace", () => `Document was : ${JSON.stringify(json, null, 2)}`);
@@ -673,9 +674,14 @@ async function patchRegularResource(
   } catch (err) {
     // intercept db constraint violation errors and return 409 error
     if (err.constraint !== undefined) {
-      console.log("~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
-      console.log(err);
-      console.log("~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+      debug(
+        "error",
+        () =>
+          `PATCH db constraint violation: ${util.inspect(err, { depth: 3, breakLength: Infinity })}`,
+      );
+      debug("error", "~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+      debug("error", err);
+      debug("error", "~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
       throw new SriError({
         status: 409,
         errors: [{ code: "db.constraint.violation", msg: err.detail }],
