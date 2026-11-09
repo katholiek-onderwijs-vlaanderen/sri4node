@@ -311,7 +311,17 @@ var debug = (channel, output) => {
 var error = function(output) {
   const reqId = getReqId();
   if (global.sri4node_configuration?.logdebug.json) {
-    const line = logToJson("error", "error", reqId, errorToLogObject(output));
+    let line;
+    try {
+      line = logToJson("error", "error", reqId, errorToLogObject(output));
+    } catch {
+      line = logToJson(
+        "error",
+        "error",
+        reqId,
+        import_util.default.inspect(output, { depth: 6, breakLength: Infinity })
+      );
+    }
     originalConsole.error(line);
     return;
   }
@@ -350,7 +360,10 @@ function emtReportToServerTiming(req, res, sriRequest) {
       }
     });
   } catch (err) {
-    error({ msg: "[emtReportToServerTiming] it does not work anymore", error: errorToLogObject(err) });
+    error({
+      msg: "[emtReportToServerTiming] it does not work anymore",
+      error: errorToLogObject(err)
+    });
     throw err;
   }
 }

@@ -180,7 +180,17 @@ const debug: TDebugLogFunction = (channel, output) => {
 const error: TErrorLogFunction = function (output: unknown) {
   const reqId = getReqId();
   if (global.sri4node_configuration?.logdebug.json) {
-    const line = logToJson("error", "error", reqId, errorToLogObject(output));
+    let line: string;
+    try {
+      line = logToJson("error", "error", reqId, errorToLogObject(output));
+    } catch {
+      line = logToJson(
+        "error",
+        "error",
+        reqId,
+        util.inspect(output, { depth: 6, breakLength: Infinity }),
+      );
+    }
     originalConsole.error(line);
     return;
   }
