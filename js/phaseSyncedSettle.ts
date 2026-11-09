@@ -10,7 +10,7 @@ import {
   TResourceDefinition,
   TSriInternalUtils,
 } from "./typeDefinitions";
-import { debug, error, getParentSriRequestFromRequestMap } from "./common";
+import { debug, error, errorToLogObject, getParentSriRequestFromRequestMap } from "./common";
 import { IDatabase } from "pg-promise";
 import { IClient } from "pg-promise/typescript/pg-subset";
 import { applyHooks } from "./hooks";
@@ -364,7 +364,11 @@ async function phaseSyncedSettle(
             return;
           }
         }
-        error(`\nERROR: ${err} - ${JSON.stringify(err)}\n`);
+        error({
+          msg: "Unhandled error in phase syncer errorHandlingWrapper.",
+          id,
+          error: errorToLogObject(err),
+        });
       }
     };
 
@@ -466,18 +470,19 @@ async function phaseSyncedSettle(
     await startNewPhase();
     return pSettle([...jobMap.values()].map((phaseSyncer) => phaseSyncer.jobPromise));
   } catch (err) {
-    error("Error in phase syncer");
-    error(err);
-    error(JSON.stringify(err));
     let sriError;
     if (err instanceof SriError || err?.__proto__?.constructor?.name === "SriError") {
       sriError = err;
     } else {
       sriError = new SriError({
         status: 500,
-        errors: [{ code: "phase.synced.settle.failed", err: err.toString() }],
+        errors: [{ code: "phase.synced.settle.failed", msg: "Error in phase syncer." }],
       });
     }
+    error({
+      msg: "Error in phase syncer.",
+      error: errorToLogObject(err),
+    });
     pendingJobs.forEach((id) => {
       jobMap.get(id)?.jobEmitter.queue(
         "sriError",

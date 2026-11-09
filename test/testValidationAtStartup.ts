@@ -29,9 +29,10 @@ module.exports = (sri4nodeHolder: { sri4node: any }, port, logdebug, dummyLogger
         ["./context/invalidSchema"],
       ));
       assert.isTrue(exitStub.called, "expected process.exit to be called");
+      const messages = consoleSpy.getCalls().map((c) => c.args.join(" "));
       assert.isTrue(
-        consoleSpy.calledWith("Compiling JSON schema of /invalidschema failed:"),
-        "expected logging of schema compilation error",
+        messages.some((m) => m.includes("Compiling JSON schema of /invalidschema failed")),
+        `expected logging of schema compilation error, got: ${JSON.stringify(messages)}`,
       );
     });
   });
@@ -62,7 +63,7 @@ module.exports = (sri4nodeHolder: { sri4node: any }, port, logdebug, dummyLogger
       assert.isTrue(exitStub.called, "expected process.exit to be called");
       assert.isTrue(
         consoleSpy.calledWith(
-          `\n[CONFIGURATION PROBLEM] No database column found for property 'bAr' as specified in sriConfig of resource '/invalidconfig1'. It is probably a case mismatch because we did find a column named 'bar'instead.`,
+          `[CONFIGURATION PROBLEM] No database column found for property 'bAr' as specified in sriConfig of resource '/invalidconfig1'. It is probably a case mismatch because we did find a column named 'bar'instead.`,
         ),
         "expected logging of mismatch between sri4node config and the database",
       );
@@ -95,7 +96,7 @@ module.exports = (sri4nodeHolder: { sri4node: any }, port, logdebug, dummyLogger
       assert.isTrue(exitStub.called, "expected process.exit to be called");
       assert.isTrue(
         consoleSpy.calledWith(
-          `\n[CONFIGURATION PROBLEM] No database column found for property 'foo' as specified in sriConfig of resource '/invalidconfig2'. All available column names are $$meta.created, $$meta.deleted, $$meta.modified, $$meta.version, bar, key`,
+          `[CONFIGURATION PROBLEM] No database column found for property 'foo' as specified in sriConfig of resource '/invalidconfig2'. All available column names are $$meta.created, $$meta.deleted, $$meta.modified, $$meta.version, bar, key`,
         ),
         "expected logging of mismatch between sri4node config and the database",
       );

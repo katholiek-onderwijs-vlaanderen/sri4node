@@ -24,7 +24,7 @@ const dummyLogger = new Console({
 });
 
 const port = 5000;
-const logdebug: TLogDebug = { channels: [] };
+const logdebug: TLogDebug = { channels: [], json: false };
 // const logdebug : TLogDebug = { channels: 'all' };
 // const logdebug:{ channels: TDebugChannel[] } = { channels: ['phaseSyncer', 'hooks'] };
 

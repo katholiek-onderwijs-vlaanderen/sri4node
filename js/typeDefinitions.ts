@@ -108,11 +108,11 @@ export type TResolvedLogDebug = {
 };
 
 export type TDebugLogFunction = (
-  channel: TDebugChannel | "all",
-  x: (() => string) | string,
+  channel: TDebugChannel, // | "all",
+  x: (() => string | object) | string | object,
 ) => void;
 
-export type TErrorLogFunction = (...unknown) => void;
+export type TErrorLogFunction = (unknown) => void;
 
 export class SriError {
   status: number;

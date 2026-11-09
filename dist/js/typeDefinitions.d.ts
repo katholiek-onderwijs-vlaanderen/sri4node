@@ -86,8 +86,9 @@ export type TResolvedLogDebug = {
     statuses?: Set<number>;
     json: boolean;
 };
-export type TDebugLogFunction = (channel: TDebugChannel | "all", x: (() => string) | string) => void;
-export type TErrorLogFunction = (...unknown: any[]) => void;
+export type TDebugLogFunction = (channel: TDebugChannel, // | "all",
+x: (() => string | object) | string | object) => void;
+export type TErrorLogFunction = (unknown: any) => void;
 export declare class SriError {
     status: number;
     body: {
