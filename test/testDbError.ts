@@ -58,10 +58,9 @@ module.exports = function (
 
       const response = await responsePromise;
       assert.equal(response.status, 500);
-      assert(
-        response.body.errors[0].msg.includes(
-          "Client has encountered a connection error and is not queryable",
-        ),
+      assert.equal(
+        response.body.errors[0].msg,
+        "Internal Server Error.",
         "Expected error message is missing",
       );
 
@@ -93,10 +92,9 @@ module.exports = function (
 
       const response = await responsePromise;
       assert.equal(response.status, 500);
-      assert(
-        response.body.errors[0].msg.includes(
-          "Client has encountered a connection error and is not queryable",
-        ),
+      assert.equal(
+        response.body.errors[0].msg,
+        "Internal Server Error.",
         "Expected error message is missing",
       );
 

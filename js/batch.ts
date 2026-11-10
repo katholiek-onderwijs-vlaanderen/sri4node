@@ -200,15 +200,7 @@ const batchOperation: TSriRequestHandlerForBatch = async function batchOperation
 
     const handleBatchInBatchOperation = async (batch: Array<TSriBatchElement>, tx) => {
       if (batch.every((element) => Array.isArray(element))) {
-        debug(
-          "batch",
-          "┌──────────────────────────────────────────────────────────────────────────────",
-        );
-        debug("batch", "| Handling batch list");
-        debug(
-          "batch",
-          "└──────────────────────────────────────────────────────────────────────────────",
-        );
+        debug("batch", "Handling batch list");
         return pMap(
           batch as unknown as Array<Array<TSriBatchElement>>,
           async (element: Array<TSriBatchElement>) => {
@@ -241,18 +233,11 @@ const batchOperation: TSriRequestHandlerForBatch = async function batchOperation
                   errors: [{ code: "verb.missing", msg: "VERB is not specified." }],
                 });
               }
-              debug(
-                "batch",
-                "┌──────────────────────────────────────────────────────────────────────────────",
-              );
-              debug(
-                "batch",
-                `| Executing /batch section ${batchElement.verb} - ${batchElement.href} `,
-              );
-              debug(
-                "batch",
-                "└──────────────────────────────────────────────────────────────────────────────",
-              );
+              debug("batch", () => ({
+                msg: "Executing /batch section",
+                verb: batchElement.verb,
+                href: batchElement.href,
+              }));
 
               const { match } = batchElement;
 
@@ -372,15 +357,7 @@ const batchOperationStreaming: TSriRequestHandlerForBatch = async (
 
     const handleBatchStreaming = async (batch: TSriBatchArray, tx: IDatabase<unknown>) => {
       if (batch.every((element) => Array.isArray(element))) {
-        debug(
-          "batch",
-          "┌──────────────────────────────────────────────────────────────────────────────",
-        );
-        debug("batch", "| Handling batch list");
-        debug(
-          "batch",
-          "└──────────────────────────────────────────────────────────────────────────────",
-        );
+        debug("batch", "Handling batch list");
         return pMap(
           batch,
           async (element) => {
@@ -406,18 +383,11 @@ const batchOperationStreaming: TSriRequestHandlerForBatch = async (
                   errors: [{ code: "verb.missing", msg: "VERB is not specified." }],
                 });
               }
-              debug(
-                "batch",
-                "┌──────────────────────────────────────────────────────────────────────────────",
-              );
-              debug(
-                "batch",
-                `| Executing /batch section ${batchElement.verb} - ${batchElement.href} `,
-              );
-              debug(
-                "batch",
-                "└──────────────────────────────────────────────────────────────────────────────",
-              );
+              debug("batch", () => ({
+                msg: "Executing /batch section",
+                verb: batchElement.verb,
+                href: batchElement.href,
+              }));
 
               const { match } = batchElement;
 

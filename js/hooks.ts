@@ -1,5 +1,5 @@
 import pMap from "p-map";
-import { errorAsCode, debug, stringifyError, setServerTimingHdr, error } from "./common";
+import { errorAsCode, debug, setServerTimingHdr, error, errorToLogObject } from "./common";
 import { SriError, TSriRequest } from "./typeDefinitions";
 
 async function applyHooks(
@@ -47,18 +47,13 @@ async function applyHooks(
       if (err instanceof SriError || err?.__proto__?.constructor?.name === "SriError") {
         throw err;
       } else {
-        error(
-          "_______________________ H O O K S - E R R O R _____________________________________________",
-        );
-        error(err);
-        error(err.stack);
-        error(Object.prototype.toString.call(err));
-        error(
-          "___________________________________________________________________________________________",
-        );
+        error({
+          msg: `Unexpected error in ${type} hook.`,
+          error: errorToLogObject(err),
+        });
         throw new SriError({
           status: 500,
-          errors: [{ code: errorAsCode(`${type} failed`), msg: stringifyError(err) }],
+          errors: [{ code: errorAsCode(`${type} failed`), msg: "Internal Server Error." }],
         });
       }
     }

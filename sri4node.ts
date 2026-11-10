@@ -30,7 +30,6 @@ import {
   pgExec,
   typeToConfig,
   installVersionIncTriggerOnTable,
-  stringifyError,
   settleResultsToSriResults,
   tableFromMapping,
   transformRowToObject,
@@ -54,6 +53,7 @@ import {
   checkSriConfigWithDb,
   createReadableStream,
   findPropertyInJsonSchema,
+  errorToLogObject,
 } from "./js/common";
 import * as batch from "./js/batch";
 import { prepareSQL } from "./js/queryObject";
@@ -325,21 +325,16 @@ const middlewareErrorWrapper = (fun) => async (req, resp) => {
   try {
     await fun(req, resp);
   } catch (err) {
-    error(
-      "____________________________ E R R O R (middlewareErrorWrapper) ___________________________",
-    );
-    error(err);
-    error("STACK:");
-    error(err.stack);
-    error(
-      "___________________________________________________________________________________________",
-    );
-    resp.status(500).send(`Internal Server Error. [${stringifyError(err)}]`);
+    error({
+      msg: `Unexpected error in middlewareErrorWrapper.`,
+      error: errorToLogObject(err),
+    });
+    resp.status(500).send(`Internal Server Error.`);
   }
 };
 
 process.on("unhandledRejection", (err) => {
-  error(err);
+  error({ msg: "Unhandled promise rejection.", error: errorToLogObject(err) });
   throw err;
 });
 
@@ -649,17 +644,10 @@ const expressWrapper = (
       }
 
       if (resp.headersSent) {
-        error(
-          "____________________________ E R R O R (expressWrapper)____________________________________",
-        );
-        error(err);
-        error(JSON.stringify(err, null, 2));
-        error("STACK:");
-        error(err.stack);
-        error(
-          "___________________________________________________________________________________________",
-        );
-        error("NEED TO DESTROY STREAMING REQ");
+        error({
+          msg: "Error in streaming request after headers were sent; destroying stream.",
+          error: errorToLogObject(err),
+        });
         resp.on("drain", async () => {
           await resp.destroy();
           error("[drain event] Stream is destroyed.");
@@ -694,16 +682,11 @@ const expressWrapper = (
           resp.set(err.headers).status(err.status).send(err.body);
         }
       } else {
-        error(
-          "____________________________ E R R O R (expressWrapper)____________________________________",
-        );
-        error(err);
-        error("STACK:");
-        error(err.stack);
-        error(
-          "___________________________________________________________________________________________",
-        );
-        resp.status(500).send(`Internal Server Error. [${stringifyError(err)}]`);
+        error({
+          msg: "Error during request handling.",
+          error: errorToLogObject(err),
+        });
+        resp.status(500).send(`Internal Server Error.`);
       }
       if (
         global.sri4node_configuration.logdebug &&
@@ -907,14 +890,11 @@ async function configure(app: Application, sriConfig: TSriConfig): Promise<TSriS
           resourceDefinition.validateKey = ajvWithCoerceTypes.compile(keyPropertyDefinition);
           resourceDefinition.validateSchema = ajv.compile(resourceDefinition.schema);
         } catch (err) {
-          error("===============================================================");
-          error(`Compiling JSON schema of ${resourceDefinition.type} failed:`);
-          error("");
-          error(`Schema: ${JSON.stringify(resourceDefinition.schema, null, 2)}`);
-          error("");
-          error(`Error: ${err.message}`);
-          error(`Error: ${err.stack}`);
-          error("===============================================================");
+          error({
+            msg: `Compiling JSON schema of ${resourceDefinition.type} failed.`,
+            schema: resourceDefinition.schema,
+            error: errorToLogObject(err),
+          });
           process.exit(1);
         }
       }
@@ -1733,7 +1713,11 @@ async function configure(app: Application, sriConfig: TSriConfig): Promise<TSriS
                     await plugin.close(resolvedSriConfig, dbW);
                   }
                 } catch (err) {
-                  error(`Error closing plugin ${plugin.uuid}: ${err}`);
+                  error({
+                    msg: "Error closing plugin.",
+                    uuid: plugin.uuid,
+                    error: errorToLogObject(err),
+                  });
                 } finally {
                   if (plugin.uuid) {
                     alreadyClosed.add(plugin.uuid);
@@ -1790,10 +1774,10 @@ async function configure(app: Application, sriConfig: TSriConfig): Promise<TSriS
     );
     return sriServerInstance;
   } catch (err) {
-    error(
-      "___________________________ SRI4NODE INITIALIZATION ERROR _____________________________",
-    );
-    error(err);
+    error({
+      msg: "SRI4NODE INITIALIZATION ERROR",
+      error: errorToLogObject(err),
+    });
     process.exit(1);
   }
 }

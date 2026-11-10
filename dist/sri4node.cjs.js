@@ -45,7 +45,7 @@ module.exports = __toCommonJS(index_exports);
 
 // sri4node.ts
 var import_lodash7 = __toESM(require("lodash"));
-var util2 = __toESM(require("util"));
+var util3 = __toESM(require("util"));
 var import_ajv2 = __toESM(require("ajv"));
 var import_ajv_formats2 = __toESM(require("ajv-formats"));
 var import_compression = __toESM(require("compression"));
@@ -63,6 +63,7 @@ var import_url = require("url");
 var import_pg_promise = __toESM(require("pg-promise"));
 var import_pg_monitor = __toESM(require("pg-monitor"));
 var import_crypto = require("crypto");
+var import_util = __toESM(require("util"));
 var import_stream = __toESM(require("stream"));
 var import_lodash = __toESM(require("lodash"));
 var import_api = require("@opentelemetry/api");
@@ -248,6 +249,88 @@ function hrtimeToMilliseconds([seconds, nanoseconds]) {
 var isLogChannelEnabled = (channel) => {
   return channel === "error" || channel === "warning" || global.sri4node_configuration === void 0 || global.sri4node_configuration.logdebug && (global.sri4node_configuration.logdebug.channels === "all" || channel !== "all" && global.sri4node_configuration.logdebug.channels.has(channel));
 };
+function readDataProperty(obj, key) {
+  const descriptor = Object.getOwnPropertyDescriptor(obj, key);
+  if (descriptor && "value" in descriptor) {
+    return descriptor.value;
+  }
+  let proto = Object.getPrototypeOf(obj);
+  while (proto && proto !== Object.prototype) {
+    const inherited = Object.getOwnPropertyDescriptor(proto, key);
+    if (inherited) {
+      return "value" in inherited ? inherited.value : void 0;
+    }
+    proto = Object.getPrototypeOf(proto);
+  }
+  return void 0;
+}
+function errorToLogObject(err, seen = /* @__PURE__ */ new WeakSet()) {
+  try {
+    return normalizeForLog(err, seen);
+  } catch {
+    return { value: "[Unserializable error]", errorType: typeof err };
+  }
+}
+function readErrorStack(err) {
+  try {
+    return err.stack;
+  } catch {
+    return void 0;
+  }
+}
+function normalizeForLog(err, seen) {
+  if (typeof err === "bigint") {
+    return err.toString();
+  }
+  if (typeof err !== "object" || err === null) {
+    return err;
+  }
+  if (err instanceof Date) {
+    return Number.isNaN(err.getTime()) ? "Invalid Date" : Date.prototype.toISOString.call(err);
+  }
+  if (seen.has(err)) {
+    return "[Circular]";
+  }
+  seen.add(err);
+  if (Array.isArray(err)) {
+    const result2 = err.map((item) => errorToLogObject(item, seen));
+    seen.delete(err);
+    return result2;
+  }
+  if (err instanceof Map) {
+    const entries = errorToLogObject(Array.from(err.entries()), seen);
+    seen.delete(err);
+    return { name: "Map", entries };
+  }
+  if (err instanceof Set) {
+    const values = errorToLogObject(Array.from(err.values()), seen);
+    seen.delete(err);
+    return { name: "Set", values };
+  }
+  const ctor = readDataProperty(Object.getPrototypeOf(err) ?? {}, "constructor");
+  const ctorName = typeof ctor === "function" ? ctor.name : void 0;
+  const hasOwnName = Object.prototype.hasOwnProperty.call(err, "name");
+  const inferredName = readDataProperty(err, "name") ?? ctorName;
+  const name = hasOwnName ? readDataProperty(err, "name") : inferredName === "Object" ? void 0 : inferredName;
+  const out = Object.assign(/* @__PURE__ */ Object.create(null), {
+    name,
+    message: readDataProperty(err, "message"),
+    stack: readErrorStack(err)
+  });
+  for (const key of Object.getOwnPropertyNames(err)) {
+    if (!(key in out)) {
+      const value2 = readDataProperty(err, key);
+      if (key !== "toJSON" || typeof value2 !== "function") {
+        out[key] = value2;
+      }
+    }
+  }
+  const result = Object.fromEntries(
+    Object.entries(out).filter(([, v]) => v !== void 0).map(([k, v]) => [k, errorToLogObject(v, seen)])
+  );
+  seen.delete(err);
+  return result;
+}
 function logToJson(level, channel, reqId, message) {
   const span = import_api.trace.getSpan(import_api.context.active());
   const spanCtx = span?.spanContext();
@@ -264,11 +347,13 @@ function logToJson(level, channel, reqId, message) {
 var debugAnyChannelAllowed = (channel, output) => {
   if (isLogChannelEnabled(channel)) {
     const reqId = getReqId();
+    const value2 = typeof output === "function" ? output() : output;
     let logLine;
     if (global.sri4node_configuration?.logdebug.json) {
-      logLine = logToJson("info", channel, reqId, typeof output === "function" ? output() : output);
+      logLine = logToJson("info", channel, reqId, errorToLogObject(value2));
     } else {
-      logLine = `${reqId ? `[reqId:${reqId}]` : ""}[${channel}] ${typeof output === "function" ? output() : output}`;
+      const text = typeof value2 === "string" ? value2 : import_util.default.inspect(value2, { depth: 3, breakLength: Infinity });
+      logLine = `${reqId ? `[reqId:${reqId}]` : ""}[${channel}] ${text}`;
     }
     if (global.sri4node_configuration?.logdebug.statuses !== void 0 && reqId !== void 0) {
       if (!logBuffer[reqId]) {
@@ -288,12 +373,18 @@ var debugAnyChannelAllowed = (channel, output) => {
 var debug = (channel, output) => {
   debugAnyChannelAllowed(channel, output);
 };
-var error = function(...args) {
+var error = function(output) {
   const reqId = getReqId();
+  if (global.sri4node_configuration?.logdebug.json) {
+    const line = logToJson("error", "error", reqId, errorToLogObject(output));
+    originalConsole.error(line);
+    return;
+  }
+  const text = typeof output === "string" ? output : import_util.default.inspect(output, { depth: 6, breakLength: Infinity });
   if (reqId) {
-    console.error(`[reqId:${reqId}]`, ...args);
+    console.error(`[reqId:${reqId}]`, text);
   } else {
-    console.error(...args);
+    console.error(text);
   }
 };
 function getParentSriRequest(sriRequest, recurse = false) {
@@ -324,7 +415,10 @@ function emtReportToServerTiming(req, res, sriRequest) {
       }
     });
   } catch (err) {
-    error("[emtReportToServerTiming] it does not work anymore but why???", err);
+    error({
+      msg: "[emtReportToServerTiming] it does not work anymore",
+      error: errorToLogObject(err)
+    });
     throw err;
   }
 }
@@ -488,13 +582,11 @@ function checkSriConfigWithDb(sriConfig, informationSchema2) {
         const caseInsensitiveIndex = dbFields.map((c) => c.toLowerCase()).indexOf(key.toLowerCase());
         if (caseInsensitiveIndex >= 0) {
           error(
-            `
-[CONFIGURATION PROBLEM] No database column found for property '${key}' as specified in sriConfig of resource '${resourceMapping.type}'. It is probably a case mismatch because we did find a column named '${dbFields[caseInsensitiveIndex]}'instead.`
+            `[CONFIGURATION PROBLEM] No database column found for property '${key}' as specified in sriConfig of resource '${resourceMapping.type}'. It is probably a case mismatch because we did find a column named '${dbFields[caseInsensitiveIndex]}'instead.`
           );
         } else {
           error(
-            `
-[CONFIGURATION PROBLEM] No database column found for property '${key}' as specified in sriConfig of resource '${resourceMapping.type}'. All available column names are ${dbFields.join(", ")}`
+            `[CONFIGURATION PROBLEM] No database column found for property '${key}' as specified in sriConfig of resource '${resourceMapping.type}'. All available column names are ${dbFields.join(", ")}`
           );
         }
         throw new Error("mismatch.between.sri.config.and.database");
@@ -685,9 +777,10 @@ async function startTransaction(db, mode = new pgp.txMode.TransactionMode()) {
       });
       eventEmitter.on("txDone", (err) => {
         if (!resolved) {
-          error("GOT ERROR:");
-          error(err);
-          error(JSON.stringify(err));
+          error({
+            msg: "Database transaction ended with an error.",
+            error: errorToLogObject(err)
+          });
           reject(err);
         }
       });
@@ -711,8 +804,10 @@ async function startTransaction(db, mode = new pgp.txMode.TransactionMode()) {
       rejectTx: terminateTx("reject")
     };
   } catch (err) {
-    error("CAUGHT ERROR (startTransaction): ");
-    error(stringifyError(err), err);
+    error({
+      msg: "Could not start database transaction.",
+      error: errorToLogObject(err)
+    });
     throw new SriError({
       status: 503,
       errors: [
@@ -748,8 +843,10 @@ async function startTask(db) {
     );
     return await taskPromise;
   } catch (err) {
-    error("CAUGHT ERROR (startTask): ");
-    error(stringifyError(err), err);
+    error({
+      msg: "Could not start database task.",
+      error: errorToLogObject(err)
+    });
     throw new SriError({
       status: 503,
       errors: [
@@ -845,12 +942,6 @@ function isEqualSriObject(obj1, obj2, mapping) {
   );
   return import_lodash.default.isEqualWith(o1, o2);
 }
-function stringifyError(e) {
-  if (e instanceof Error) {
-    return e.toString();
-  }
-  return JSON.stringify(e);
-}
 function settleResultsToSriResults(results) {
   return results.map((res) => {
     if (res.isFulfilled) {
@@ -860,23 +951,16 @@ function settleResultsToSriResults(results) {
     if (err instanceof SriError || err?.__proto__?.constructor?.name === "SriError") {
       return err;
     }
-    error(
-      "____________________________ E R R O R (settleResultsToSriResults)_________________________"
-    );
-    error(stringifyError(err));
-    if (err && err.stack) {
-      error("STACK:");
-      error(err.stack);
-    }
-    error(
-      "___________________________________________________________________________________________"
-    );
+    error({
+      msg: "Unexpected error while settling results.",
+      error: errorToLogObject(err)
+    });
     return new SriError({
       status: 500,
       errors: [
         {
           code: "internal.server.error",
-          msg: `Internal Server Error. [${stringifyError(err)}}]`
+          msg: `Internal Server Error.`
         }
       ]
     });
@@ -1116,18 +1200,13 @@ async function applyHooks(type, functions, applyFun, sriRequest) {
       if (err instanceof SriError || err?.__proto__?.constructor?.name === "SriError") {
         throw err;
       } else {
-        error(
-          "_______________________ H O O K S - E R R O R _____________________________________________"
-        );
-        error(err);
-        error(err.stack);
-        error(Object.prototype.toString.call(err));
-        error(
-          "___________________________________________________________________________________________"
-        );
+        error({
+          msg: `Unexpected error in ${type} hook.`,
+          error: errorToLogObject(err)
+        });
         throw new SriError({
           status: 500,
-          errors: [{ code: errorAsCode(`${type} failed`), msg: stringifyError(err) }]
+          errors: [{ code: errorAsCode(`${type} failed`), msg: "Internal Server Error." }]
         });
       }
     }
@@ -1311,9 +1390,11 @@ async function phaseSyncedSettle(jobList, { concurrency, beforePhaseHooks } = {}
             return;
           }
         }
-        error(`
-ERROR: ${err} - ${JSON.stringify(err)}
-`);
+        error({
+          msg: "Unhandled error in phase syncer errorHandlingWrapper.",
+          id,
+          error: errorToLogObject(err)
+        });
       }
     };
     ctrlEmitter.on(
@@ -1395,18 +1476,19 @@ ERROR: ${err} - ${JSON.stringify(err)}
     await startNewPhase();
     return (0, import_p_settle.default)([...jobMap.values()].map((phaseSyncer) => phaseSyncer.jobPromise));
   } catch (err) {
-    error("Error in phase syncer");
-    error(err);
-    error(JSON.stringify(err));
     let sriError;
     if (err instanceof SriError || err?.__proto__?.constructor?.name === "SriError") {
       sriError = err;
     } else {
       sriError = new SriError({
         status: 500,
-        errors: [{ code: "phase.synced.settle.failed", err: err.toString() }]
+        errors: [{ code: "phase.synced.settle.failed", msg: "Error in phase syncer." }]
       });
     }
+    error({
+      msg: "Error in phase syncer.",
+      error: errorToLogObject(err)
+    });
     pendingJobs.forEach((id) => {
       jobMap.get(id)?.jobEmitter.queue(
         "sriError",
@@ -1549,15 +1631,7 @@ var batchOperation = async function batchOperation2(sriRequest, internalUtils) {
     let batchFailed = false;
     const handleBatchInBatchOperation = async (batch, tx) => {
       if (batch.every((element) => Array.isArray(element))) {
-        debug(
-          "batch",
-          "\u250C\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500"
-        );
-        debug("batch", "| Handling batch list");
-        debug(
-          "batch",
-          "\u2514\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500"
-        );
+        debug("batch", "Handling batch list");
         return (0, import_p_map3.default)(
           batch,
           async (element) => {
@@ -1584,18 +1658,11 @@ var batchOperation = async function batchOperation2(sriRequest, internalUtils) {
                   errors: [{ code: "verb.missing", msg: "VERB is not specified." }]
                 });
               }
-              debug(
-                "batch",
-                "\u250C\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500"
-              );
-              debug(
-                "batch",
-                `| Executing /batch section ${batchElement.verb} - ${batchElement.href} `
-              );
-              debug(
-                "batch",
-                "\u2514\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500"
-              );
+              debug("batch", () => ({
+                msg: "Executing /batch section",
+                verb: batchElement.verb,
+                href: batchElement.href
+              }));
               const { match } = batchElement;
               const innerSriRequest = generateSriRequest(
                 void 0,
@@ -1684,15 +1751,7 @@ var batchOperationStreaming = async (sriRequest, internalUtils) => {
     let batchFailed = false;
     const handleBatchStreaming = async (batch, tx) => {
       if (batch.every((element) => Array.isArray(element))) {
-        debug(
-          "batch",
-          "\u250C\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500"
-        );
-        debug("batch", "| Handling batch list");
-        debug(
-          "batch",
-          "\u2514\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500"
-        );
+        debug("batch", "Handling batch list");
         return (0, import_p_map3.default)(
           batch,
           async (element) => {
@@ -1713,18 +1772,11 @@ var batchOperationStreaming = async (sriRequest, internalUtils) => {
                   errors: [{ code: "verb.missing", msg: "VERB is not specified." }]
                 });
               }
-              debug(
-                "batch",
-                "\u250C\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500"
-              );
-              debug(
-                "batch",
-                `| Executing /batch section ${batchElement.verb} - ${batchElement.href} `
-              );
-              debug(
-                "batch",
-                "\u2514\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500"
-              );
+              debug("batch", () => ({
+                msg: "Executing /batch section",
+                verb: batchElement.verb,
+                href: batchElement.href
+              }));
               const { match } = batchElement;
               if (match) {
                 const innerSriRequest = {
@@ -3272,7 +3324,7 @@ var import_ajv = __toESM(require("ajv"));
 var import_ajv_formats = __toESM(require("ajv-formats"));
 var import_fast_json_patch = __toESM(require("fast-json-patch"));
 var import_p_map6 = __toESM(require("p-map"));
-var import_util = __toESM(require("util"));
+var import_util2 = __toESM(require("util"));
 var ajv = new import_ajv.default({ coerceTypes: true });
 (0, import_ajv_formats.default)(ajv);
 var makeMultiError = (type) => () => new SriError({
@@ -3410,8 +3462,10 @@ async function getRegularResource(phaseSyncer, tx, sriRequest, mapping) {
 function getSchemaValidationErrors(json, schema, validateSchema) {
   const valid = validateSchema(json);
   if (!valid) {
-    debug("error", "Schema validation revealed errors.");
-    debug("error", () => JSON.stringify(validateSchema.errors));
+    debug("error", () => ({
+      msg: "Schema validation revealed errors.",
+      errors: validateSchema.errors
+    }));
     debug("trace", () => `JSON schema was : ${JSON.stringify(schema, null, 2)}`);
     debug("trace", () => `Document was : ${JSON.stringify(json, null, 2)}`);
     return (validateSchema.errors || []).map((e) => ({
@@ -3500,8 +3554,11 @@ async function preparePutInsideTransaction(phaseSyncer, tx, sriRequest, mapping,
     deleteQ.sql(`delete from "${table}" where "key" = `).param(key);
     const deleteRes = await pgResult(tx, deleteQ, sriRequest);
     if (deleteRes.rowCount !== 1) {
-      debug("trace", "Removal of soft deleted resource failed ?!");
-      debug("trace", JSON.stringify(deleteRes));
+      debug("trace", () => ({
+        msg: "Removal of soft deleted resource failed",
+        key,
+        deleteResult: deleteRes
+      }));
       throw new SriError({
         status: 500,
         errors: [{ code: "delete.failed", msg: "Removal of soft deleted resource failed." }]
@@ -3732,11 +3789,8 @@ async function patchRegularResource(phaseSyncer, tx, sriRequest, mapping) {
     if (err.constraint !== void 0) {
       debug(
         "error",
-        () => `PATCH db constraint violation: ${import_util.default.inspect(err, { depth: 3, breakLength: Infinity })}`
+        () => `PATCH db constraint violation: ${import_util2.default.inspect(err, { depth: 3, breakLength: Infinity })}`
       );
-      debug("error", "~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
-      debug("error", err);
-      debug("error", "~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
       throw new SriError({
         status: 409,
         errors: [{ code: "db.constraint.violation", msg: err.detail }]
@@ -4560,20 +4614,15 @@ var middlewareErrorWrapper = (fun) => async (req, resp) => {
   try {
     await fun(req, resp);
   } catch (err) {
-    error(
-      "____________________________ E R R O R (middlewareErrorWrapper) ___________________________"
-    );
-    error(err);
-    error("STACK:");
-    error(err.stack);
-    error(
-      "___________________________________________________________________________________________"
-    );
-    resp.status(500).send(`Internal Server Error. [${stringifyError(err)}]`);
+    error({
+      msg: `Unexpected error in middlewareErrorWrapper.`,
+      error: errorToLogObject(err)
+    });
+    resp.status(500).send(`Internal Server Error.`);
   }
 };
 process.on("unhandledRejection", (err) => {
-  error(err);
+  error({ msg: "Unhandled promise rejection.", error: errorToLogObject(err) });
   throw err;
 });
 var handleRequest = async (sriRequest, func, mapping) => {
@@ -4815,17 +4864,10 @@ var expressWrapper = (func, sriConfig, mapping, isStreamingRequest, isBatchReque
       }
     }
     if (resp.headersSent) {
-      error(
-        "____________________________ E R R O R (expressWrapper)____________________________________"
-      );
-      error(err);
-      error(JSON.stringify(err, null, 2));
-      error("STACK:");
-      error(err.stack);
-      error(
-        "___________________________________________________________________________________________"
-      );
-      error("NEED TO DESTROY STREAMING REQ");
+      error({
+        msg: "Error in streaming request after headers were sent; destroying stream.",
+        error: errorToLogObject(err)
+      });
       resp.on("drain", async () => {
         await resp.destroy();
         error("[drain event] Stream is destroyed.");
@@ -4854,16 +4896,11 @@ var expressWrapper = (func, sriConfig, mapping, isStreamingRequest, isBatchReque
         resp.set(err.headers).status(err.status).send(err.body);
       }
     } else {
-      error(
-        "____________________________ E R R O R (expressWrapper)____________________________________"
-      );
-      error(err);
-      error("STACK:");
-      error(err.stack);
-      error(
-        "___________________________________________________________________________________________"
-      );
-      resp.status(500).send(`Internal Server Error. [${stringifyError(err)}]`);
+      error({
+        msg: "Error during request handling.",
+        error: errorToLogObject(err)
+      });
+      resp.status(500).send(`Internal Server Error.`);
     }
     if (global.sri4node_configuration.logdebug && global.sri4node_configuration.logdebug.statuses !== void 0) {
       setImmediate(() => {
@@ -5011,14 +5048,11 @@ async function configure(app, sriConfig) {
           resourceDefinition.validateKey = ajvWithCoerceTypes.compile(keyPropertyDefinition);
           resourceDefinition.validateSchema = ajv2.compile(resourceDefinition.schema);
         } catch (err) {
-          error("===============================================================");
-          error(`Compiling JSON schema of ${resourceDefinition.type} failed:`);
-          error("");
-          error(`Schema: ${JSON.stringify(resourceDefinition.schema, null, 2)}`);
-          error("");
-          error(`Error: ${err.message}`);
-          error(`Error: ${err.stack}`);
-          error("===============================================================");
+          error({
+            msg: `Compiling JSON schema of ${resourceDefinition.type} failed.`,
+            schema: resourceDefinition.schema,
+            error: errorToLogObject(err)
+          });
           process.exit(1);
         }
       }
@@ -5110,7 +5144,7 @@ async function configure(app, sriConfig) {
     );
     global.sri4node_loaded_plugins = /* @__PURE__ */ new Map();
     global.sri4node_install_plugin = async (plugin) => {
-      debug("general", `Installing plugin ${util2.inspect(plugin)}`);
+      debug("general", `Installing plugin ${util3.inspect(plugin)}`);
       if (plugin.uuid !== void 0 && global.sri4node_loaded_plugins.has(plugin.uuid)) {
         return;
       }
@@ -5501,7 +5535,7 @@ async function configure(app, sriConfig) {
                       if (err instanceof SriError || err?.__proto__?.constructor?.name === "SriError") {
                         throw err;
                       } else {
-                        throw new SriError({ status: 500, errors: [`${util2.format(err)}`] });
+                        throw new SriError({ status: 500, errors: [`${util3.format(err)}`] });
                       }
                     }
                   }
@@ -5660,7 +5694,11 @@ async function configure(app, sriConfig) {
                     await plugin.close(resolvedSriConfig, dbW);
                   }
                 } catch (err) {
-                  error(`Error closing plugin ${plugin.uuid}: ${err}`);
+                  error({
+                    msg: "Error closing plugin.",
+                    uuid: plugin.uuid,
+                    error: errorToLogObject(err)
+                  });
                 } finally {
                   if (plugin.uuid) {
                     alreadyClosed.add(plugin.uuid);
@@ -5708,10 +5746,10 @@ async function configure(app, sriConfig) {
     );
     return sriServerInstance;
   } catch (err) {
-    error(
-      "___________________________ SRI4NODE INITIALIZATION ERROR _____________________________"
-    );
-    error(err);
+    error({
+      msg: "SRI4NODE INITIALIZATION ERROR",
+      error: errorToLogObject(err)
+    });
     process.exit(1);
   }
 }

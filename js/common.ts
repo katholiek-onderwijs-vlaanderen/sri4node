@@ -4,6 +4,7 @@ import Express, { Application, Request, Response } from "express";
 import pgPromise, { IInitOptions } from "pg-promise";
 import monitor from "pg-monitor";
 import { randomUUID as uuidv4 } from "crypto";
+import util from "util";
 
 import stream, { Readable } from "stream";
 // import { DEFAULT_MAX_VERSION } from 'tls';
@@ -72,6 +73,124 @@ const isLogChannelEnabled = (channel: TDebugChannel | "all"): boolean => {
   );
 };
 
+/**
+ * Reads a property without invoking getters, so a throwing accessor cannot break logging.
+ */
+function readDataProperty(obj: object, key: string): unknown {
+  const descriptor = Object.getOwnPropertyDescriptor(obj, key);
+  if (descriptor && "value" in descriptor) {
+    return descriptor.value;
+  }
+  // inherited properties (for example Error.prototype.name) or accessors: only read data values
+  let proto = Object.getPrototypeOf(obj);
+  while (proto && proto !== Object.prototype) {
+    const inherited = Object.getOwnPropertyDescriptor(proto, key);
+    if (inherited) {
+      return "value" in inherited ? inherited.value : undefined;
+    }
+    proto = Object.getPrototypeOf(proto);
+  }
+  return undefined;
+}
+
+function errorToLogObject(err: unknown, seen: WeakSet<object> = new WeakSet()): unknown {
+  try {
+    return normalizeForLog(err, seen);
+  } catch {
+    // never let normalization break the caller (for example inside a catch block)
+    return { value: "[Unserializable error]", errorType: typeof err };
+  }
+}
+
+/**
+ * The 'stack' of an Error is an accessor in recent V8 versions, so readDataProperty() does not
+ * see it. The V8 stack getter is not user code, but we still guard it.
+ */
+function readErrorStack(err: object): unknown {
+  try {
+    return (err as { stack?: unknown }).stack;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Turns an Error (or any object, like SriError which does not extend Error) into a plain
+ * object so logging keeps name, message, stack and own properties (for example PostgreSQL's
+ * 'detail' and 'constraint', or SriError's 'status' and 'body').
+ *
+ * Nested values are normalized the same way (for example an Error's 'cause' or the items of
+ * an AggregateError's 'errors'). Circular references are replaced by "[Circular]".
+ */
+function normalizeForLog(err: unknown, seen: WeakSet<object>): unknown {
+  if (typeof err === "bigint") {
+    return err.toString();
+  }
+  if (typeof err !== "object" || err === null) {
+    return err;
+  }
+  if (err instanceof Date) {
+    // convert here instead of relying on Date.prototype.toJSON, which could be overridden
+    return Number.isNaN(err.getTime()) ? "Invalid Date" : Date.prototype.toISOString.call(err);
+  }
+  if (seen.has(err)) {
+    return "[Circular]";
+  }
+  seen.add(err);
+
+  if (Array.isArray(err)) {
+    const result = err.map((item) => errorToLogObject(item, seen));
+    seen.delete(err);
+    return result;
+  }
+
+  if (err instanceof Map) {
+    const entries = errorToLogObject(Array.from(err.entries()), seen);
+    seen.delete(err);
+    return { name: "Map", entries };
+  }
+  if (err instanceof Set) {
+    const values = errorToLogObject(Array.from(err.values()), seen);
+    seen.delete(err);
+    return { name: "Set", values };
+  }
+
+  const ctor = readDataProperty(Object.getPrototypeOf(err) ?? {}, "constructor");
+  const ctorName = typeof ctor === "function" ? ctor.name : undefined;
+  const hasOwnName = Object.prototype.hasOwnProperty.call(err, "name");
+  // an explicit own 'name' (even null or "Object") is metadata and must be preserved;
+  // only the name inferred from the prototype/constructor is suppressed for plain objects
+  const inferredName = readDataProperty(err, "name") ?? ctorName;
+  const name = hasOwnName
+    ? readDataProperty(err, "name")
+    : inferredName === "Object"
+      ? undefined
+      : inferredName;
+  // null prototype: the `key in out` check below must only match fields initialized here,
+  // not inherited Object.prototype members like constructor, toString or __proto__
+  const out: Record<string, unknown> = Object.assign(Object.create(null), {
+    name,
+    message: readDataProperty(err, "message"),
+    stack: readErrorStack(err),
+  });
+  for (const key of Object.getOwnPropertyNames(err)) {
+    if (!(key in out)) {
+      const value = readDataProperty(err, key);
+      // never copy callable serialization hooks: JSON.stringify would invoke them
+      // outside of our guard, and a throwing toJSON would break the logging
+      if (key !== "toJSON" || typeof value !== "function") {
+        out[key] = value;
+      }
+    }
+  }
+  const result = Object.fromEntries(
+    Object.entries(out)
+      .filter(([, v]) => v !== undefined)
+      .map(([k, v]) => [k, errorToLogObject(v, seen)]),
+  );
+  seen.delete(err);
+  return result;
+}
 function logToJson(level: string, channel: string, reqId: string | undefined, message: unknown) {
   const span = trace.getSpan(context.active());
   const spanCtx = span?.spanContext();
@@ -104,14 +223,17 @@ function logToJson(level: string, channel: string, reqId: string | undefined, me
 const debugAnyChannelAllowed: TDebugLogFunction = (channel, output) => {
   if (isLogChannelEnabled(channel)) {
     const reqId = getReqId();
+    const value = typeof output === "function" ? output() : output;
 
     let logLine;
     if (global.sri4node_configuration?.logdebug.json) {
-      logLine = logToJson("info", channel, reqId, typeof output === "function" ? output() : output);
+      logLine = logToJson("info", channel, reqId, errorToLogObject(value));
     } else {
-      logLine = `${reqId ? `[reqId:${reqId}]` : ""}[${channel}] ${
-        typeof output === "function" ? output() : output
-      }`;
+      const text =
+        typeof value === "string"
+          ? value
+          : util.inspect(value, { depth: 3, breakLength: Infinity });
+      logLine = `${reqId ? `[reqId:${reqId}]` : ""}[${channel}] ${text}`;
     }
 
     if (global.sri4node_configuration?.logdebug.statuses !== undefined && reqId !== undefined) {
@@ -147,16 +269,23 @@ const debugAnyChannelAllowed: TDebugLogFunction = (channel, output) => {
  * @param channel one of the predefined log channels
  * @param output string or string generating function to log
  */
-const debug = (channel: TDebugChannel, output: (() => string) | string) => {
+const debug: TDebugLogFunction = (channel, output) => {
   debugAnyChannelAllowed(channel, output);
 };
 
-const error: TErrorLogFunction = function (...args) {
+const error: TErrorLogFunction = function (output: unknown) {
   const reqId = getReqId();
+  if (global.sri4node_configuration?.logdebug.json) {
+    const line = logToJson("error", "error", reqId, errorToLogObject(output));
+    originalConsole.error(line);
+    return;
+  }
+  const text =
+    typeof output === "string" ? output : util.inspect(output, { depth: 6, breakLength: Infinity });
   if (reqId) {
-    console.error(`[reqId:${reqId}]`, ...args);
+    console.error(`[reqId:${reqId}]`, text);
   } else {
-    console.error(...args);
+    console.error(text);
   }
 };
 
@@ -590,7 +719,10 @@ function emtReportToServerTiming(req: Request, res: Response, sriRequest: TSriRe
       }
     });
   } catch (err) {
-    error("[emtReportToServerTiming] it does not work anymore but why???", err);
+    error({
+      msg: "[emtReportToServerTiming] it does not work anymore",
+      error: errorToLogObject(err),
+    });
     throw err;
   }
 }
@@ -829,11 +961,11 @@ function checkSriConfigWithDb(
           .indexOf(key.toLowerCase());
         if (caseInsensitiveIndex >= 0) {
           error(
-            `\n[CONFIGURATION PROBLEM] No database column found for property '${key}' as specified in sriConfig of resource '${resourceMapping.type}'. It is probably a case mismatch because we did find a column named '${dbFields[caseInsensitiveIndex]}'instead.`,
+            `[CONFIGURATION PROBLEM] No database column found for property '${key}' as specified in sriConfig of resource '${resourceMapping.type}'. It is probably a case mismatch because we did find a column named '${dbFields[caseInsensitiveIndex]}'instead.`,
           );
         } else {
           error(
-            `\n[CONFIGURATION PROBLEM] No database column found for property '${key}' as specified in sriConfig of resource '${
+            `[CONFIGURATION PROBLEM] No database column found for property '${key}' as specified in sriConfig of resource '${
               resourceMapping.type
             }'. All available column names are ${dbFields.join(", ")}`,
           );
@@ -1174,11 +1306,11 @@ async function startTransaction(
         resolved = true;
       });
       eventEmitter.on("txDone", (err) => {
-        // ignore undefined error, happens at
         if (!resolved) {
-          error("GOT ERROR:");
-          error(err);
-          error(JSON.stringify(err));
+          error({
+            msg: "Database transaction ended with an error.",
+            error: errorToLogObject(err),
+          });
           reject(err);
         }
       });
@@ -1205,8 +1337,10 @@ async function startTransaction(
       rejectTx: terminateTx("reject"),
     };
   } catch (err) {
-    error("CAUGHT ERROR (startTransaction): ");
-    error(stringifyError(err), err);
+    error({
+      msg: "Could not start database transaction.",
+      error: errorToLogObject(err),
+    });
     throw new SriError({
       status: 503,
       errors: [
@@ -1251,9 +1385,10 @@ async function startTask(db: pgPromise.IDatabase<unknown, IClient>) {
 
     return await taskPromise;
   } catch (err) {
-    error("CAUGHT ERROR (startTask): ");
-    error(stringifyError(err), err);
-
+    error({
+      msg: "Could not start database task.",
+      error: errorToLogObject(err),
+    });
     throw new SriError({
       status: 503,
       errors: [
@@ -1378,13 +1513,6 @@ function isEqualSriObject(obj1, obj2, mapping) {
   return _.isEqualWith(o1, o2);
 }
 
-function stringifyError(e) {
-  if (e instanceof Error) {
-    return e.toString();
-  }
-  return JSON.stringify(e);
-}
-
 function settleResultsToSriResults(results) {
   return results.map((res) => {
     if (res.isFulfilled) {
@@ -1394,23 +1522,16 @@ function settleResultsToSriResults(results) {
     if (err instanceof SriError || err?.__proto__?.constructor?.name === "SriError") {
       return err;
     }
-    error(
-      "____________________________ E R R O R (settleResultsToSriResults)_________________________",
-    );
-    error(stringifyError(err));
-    if (err && err.stack) {
-      error("STACK:");
-      error(err.stack);
-    }
-    error(
-      "___________________________________________________________________________________________",
-    );
+    error({
+      msg: "Unexpected error while settling results.",
+      error: errorToLogObject(err),
+    });
     return new SriError({
       status: 500,
       errors: [
         {
           code: "internal.server.error",
-          msg: `Internal Server Error. [${stringifyError(err)}}]`,
+          msg: `Internal Server Error.`,
         },
       ],
     });
@@ -1738,6 +1859,7 @@ export {
   debugAnyChannelAllowed,
   debug,
   error,
+  errorToLogObject,
   // sortUrlQueryParamParseTree,
   // hrefToParsedObjectFactory,
   getParentSriRequest,
@@ -1767,7 +1889,6 @@ export {
   getCountResult,
   tableFromMapping,
   isEqualSriObject,
-  stringifyError,
   settleResultsToSriResults,
   createReadableStream,
   getParentSriRequestFromRequestMap,

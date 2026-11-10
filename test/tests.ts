@@ -24,7 +24,7 @@ const dummyLogger = new Console({
 });
 
 const port = 5000;
-const logdebug: TLogDebug = { channels: [] };
+const logdebug: TLogDebug = { channels: [], json: false };
 // const logdebug : TLogDebug = { channels: 'all' };
 // const logdebug:{ channels: TDebugChannel[] } = { channels: ['phaseSyncer', 'hooks'] };
 
@@ -100,6 +100,7 @@ describe("Sri4node PURE UNIT TESTS", () => {
   runTestIfNeeded("./common/test_overloadProtection.ts");
   runTestIfNeeded("./common/test_requestContext.ts");
   runTestIfNeeded("./common/test_phaseSyncedSettle.ts");
+  runTestIfNeeded("./common/test_logging.ts");
 });
 
 describe("Sri4node VALIDATION AT STARTUP TESTS", function () {

@@ -17,6 +17,7 @@ import { IClient } from "pg-promise/typescript/pg-subset";
  */
 declare function hrtimeToMilliseconds([seconds, nanoseconds]: [number, number]): number;
 declare const isLogChannelEnabled: (channel: TDebugChannel | "all") => boolean;
+declare function errorToLogObject(err: unknown, seen?: WeakSet<object>): unknown;
 /**
  * Logging output: each debug call is 'tagged' with a 'channel' (first parameter).
  * If the 'channel' of a debug call is in the selected set of debug channels in the
@@ -46,7 +47,7 @@ declare const debugAnyChannelAllowed: TDebugLogFunction;
  * @param channel one of the predefined log channels
  * @param output string or string generating function to log
  */
-declare const debug: (channel: TDebugChannel, output: (() => string) | string) => void;
+declare const debug: TDebugLogFunction;
 declare const error: TErrorLogFunction;
 /**
  * @param sriRequest
@@ -203,7 +204,6 @@ declare function getCountResult(tx: any, countquery: any, sriRequest: any): Prom
  */
 declare function tableFromMapping(mapping: TResourceDefinition): any;
 declare function isEqualSriObject(obj1: any, obj2: any, mapping: any): any;
-declare function stringifyError(e: any): string;
 declare function settleResultsToSriResults(results: any): any;
 declare function createReadableStream(objectMode?: boolean): stream.Readable;
 declare function getParentSriRequestFromRequestMap(sriRequestMap: Map<string, TSriRequest>, recurse?: boolean): any;
@@ -256,4 +256,4 @@ declare function generateSriRequest(expressRequest?: Express.Request | undefined
  *  if the property is not found
  */
 declare function findPropertyInJsonSchema(schema: JSONSchema4, propertyName: string): any;
-export { hrtimeToMilliseconds, isLogChannelEnabled, debugAnyChannelAllowed, debug, error, getParentSriRequest, installEMT, setServerTimingHdr, emtReportToServerTiming, createDebugLogConfigObject, handleRequestDebugLog, urlToTypeAndKey, isUuid, parseResource, errorAsCode, typeToConfig, typeToMapping, sqlColumnNames, transformObjectToRow, transformRowToObject, pgInit, pgConnect, maskDatabaseConnectionParameters, pgExec, pgResult, createPreparedStatement, startTransaction, startTask, installVersionIncTriggerOnTable, getCountResult, tableFromMapping, isEqualSriObject, stringifyError, settleResultsToSriResults, createReadableStream, getParentSriRequestFromRequestMap, getPgp, generateSriRequest, checkSriConfigWithDb, findPropertyInJsonSchema, };
+export { hrtimeToMilliseconds, isLogChannelEnabled, debugAnyChannelAllowed, debug, error, errorToLogObject, getParentSriRequest, installEMT, setServerTimingHdr, emtReportToServerTiming, createDebugLogConfigObject, handleRequestDebugLog, urlToTypeAndKey, isUuid, parseResource, errorAsCode, typeToConfig, typeToMapping, sqlColumnNames, transformObjectToRow, transformRowToObject, pgInit, pgConnect, maskDatabaseConnectionParameters, pgExec, pgResult, createPreparedStatement, startTransaction, startTask, installVersionIncTriggerOnTable, getCountResult, tableFromMapping, isEqualSriObject, settleResultsToSriResults, createReadableStream, getParentSriRequestFromRequestMap, getPgp, generateSriRequest, checkSriConfigWithDb, findPropertyInJsonSchema, };

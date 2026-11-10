@@ -218,8 +218,10 @@ async function getRegularResource(
 function getSchemaValidationErrors(json, schema, validateSchema) {
   const valid = validateSchema(json);
   if (!valid) {
-    debug("error", "Schema validation revealed errors.");
-    debug("error", () => JSON.stringify(validateSchema.errors));
+    debug("error", () => ({
+      msg: "Schema validation revealed errors.",
+      errors: validateSchema.errors,
+    }));
     // the document can contain personal data, so only log it when explicitly asked for
     debug("trace", () => `JSON schema was : ${JSON.stringify(schema, null, 2)}`);
     debug("trace", () => `Document was : ${JSON.stringify(json, null, 2)}`);
@@ -378,8 +380,11 @@ async function preparePutInsideTransaction(
     const deleteRes = await pgResult(tx, deleteQ, sriRequest);
 
     if (deleteRes.rowCount !== 1) {
-      debug("trace", "Removal of soft deleted resource failed ?!");
-      debug("trace", JSON.stringify(deleteRes));
+      debug("trace", () => ({
+        msg: "Removal of soft deleted resource failed",
+        key,
+        deleteResult: deleteRes,
+      }));
       throw new SriError({
         status: 500,
         errors: [{ code: "delete.failed", msg: "Removal of soft deleted resource failed." }],
@@ -679,9 +684,6 @@ async function patchRegularResource(
         () =>
           `PATCH db constraint violation: ${util.inspect(err, { depth: 3, breakLength: Infinity })}`,
       );
-      debug("error", "~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
-      debug("error", err);
-      debug("error", "~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
       throw new SriError({
         status: 409,
         errors: [{ code: "db.constraint.violation", msg: err.detail }],
