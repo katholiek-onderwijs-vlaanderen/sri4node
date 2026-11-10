@@ -309,10 +309,11 @@ function normalizeForLog(err, seen) {
   }
   const ctor = readDataProperty(Object.getPrototypeOf(err) ?? {}, "constructor");
   const ctorName = typeof ctor === "function" ? ctor.name : void 0;
-  const name = readDataProperty(err, "name") ?? ctorName;
+  const hasOwnName = Object.prototype.hasOwnProperty.call(err, "name");
+  const inferredName = readDataProperty(err, "name") ?? ctorName;
+  const name = hasOwnName ? readDataProperty(err, "name") : inferredName === "Object" ? void 0 : inferredName;
   const out = Object.assign(/* @__PURE__ */ Object.create(null), {
-    // plain objects/arrays-of-data do not need a name, it is only noise
-    name: name === "Object" ? void 0 : name,
+    name,
     message: readDataProperty(err, "message"),
     stack: readErrorStack(err)
   });

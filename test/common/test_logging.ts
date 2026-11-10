@@ -359,4 +359,21 @@ describe("error logging with circular error metadata", () => {
     assert.deepEqual(Object.getOwnPropertyDescriptor(result, "__proto__")?.value, { x: 1 });
     assert.equal(result.y, 2);
   });
+
+  it("keeps an explicit null name field", () => {
+    const result: any = errorToLogObject({ name: null, id: 1 });
+    assert.property(result, "name");
+    assert.isNull(result.name);
+    assert.equal(result.id, 1);
+  });
+
+  it("keeps an explicit name field with value 'Object'", () => {
+    const result: any = errorToLogObject({ name: "Object", id: 1 });
+    assert.equal(result.name, "Object");
+  });
+
+  it("does not add a name for plain objects", () => {
+    const result: any = errorToLogObject({ id: 1 });
+    assert.notProperty(result, "name");
+  });
 });
