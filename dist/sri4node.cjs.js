@@ -249,22 +249,33 @@ function hrtimeToMilliseconds([seconds, nanoseconds]) {
 var isLogChannelEnabled = (channel) => {
   return channel === "error" || channel === "warning" || global.sri4node_configuration === void 0 || global.sri4node_configuration.logdebug && (global.sri4node_configuration.logdebug.channels === "all" || channel !== "all" && global.sri4node_configuration.logdebug.channels.has(channel));
 };
-function errorToLogObject(err) {
-  if (typeof err === "object" && err !== null) {
-    const source = err;
-    const out = {
-      name: source.name ?? err.constructor?.name,
-      message: source.message,
-      stack: source.stack
-    };
-    for (const key of Object.getOwnPropertyNames(err)) {
-      if (!(key in out)) {
-        out[key] = source[key];
-      }
-    }
-    return Object.fromEntries(Object.entries(out).filter(([, v]) => v !== void 0));
+function errorToLogObject(err, seen = /* @__PURE__ */ new WeakSet()) {
+  if (typeof err !== "object" || err === null) {
+    return err;
   }
-  return { value: err, errorType: typeof err };
+  if (seen.has(err)) {
+    return "[Circular]";
+  }
+  seen.add(err);
+  if (Array.isArray(err)) {
+    return err.map((item) => errorToLogObject(item, seen));
+  }
+  const source = err;
+  const out = {
+    name: source.name ?? err.constructor?.name,
+    message: source.message,
+    stack: source.stack
+  };
+  for (const key of Object.getOwnPropertyNames(err)) {
+    if (!(key in out)) {
+      out[key] = errorToLogObject(source[key], seen);
+    }
+  }
+  const result = Object.fromEntries(
+    Object.entries(out).filter(([, v]) => v !== void 0).map(([k, v]) => [k, errorToLogObject(v, seen)])
+  );
+  seen.delete(err);
+  return result;
 }
 function logToJson(level, channel, reqId, message) {
   const span = import_api.trace.getSpan(import_api.context.active());
@@ -311,17 +322,7 @@ var debug = (channel, output) => {
 var error = function(output) {
   const reqId = getReqId();
   if (global.sri4node_configuration?.logdebug.json) {
-    let line;
-    try {
-      line = logToJson("error", "error", reqId, errorToLogObject(output));
-    } catch {
-      line = logToJson(
-        "error",
-        "error",
-        reqId,
-        import_util.default.inspect(output, { depth: 6, breakLength: Infinity })
-      );
-    }
+    const line = logToJson("error", "error", reqId, errorToLogObject(output));
     originalConsole.error(line);
     return;
   }

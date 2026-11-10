@@ -18,10 +18,14 @@ import { IClient } from "pg-promise/typescript/pg-subset";
 declare function hrtimeToMilliseconds([seconds, nanoseconds]: [number, number]): number;
 declare const isLogChannelEnabled: (channel: TDebugChannel | "all") => boolean;
 /**
- * Turns an Error into a plain object so JSON.stringify keeps message, stack and own
- * properties (for example PostgreSQL's 'detail' and 'constraint').
+ * Turns an Error (or any object, like SriError which does not extend Error) into a plain
+ * object so logging keeps name, message, stack and own properties (for example PostgreSQL's
+ * 'detail' and 'constraint', or SriError's 'status' and 'body').
+ *
+ * Nested values are normalized the same way (for example an Error's 'cause' or the items of
+ * an AggregateError's 'errors'). Circular references are replaced by "[Circular]".
  */
-declare function errorToLogObject(err: unknown): Record<string, unknown>;
+declare function errorToLogObject(err: unknown, seen?: WeakSet<object>): unknown;
 /**
  * Logging output: each debug call is 'tagged' with a 'channel' (first parameter).
  * If the 'channel' of a debug call is in the selected set of debug channels in the

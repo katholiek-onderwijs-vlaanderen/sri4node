@@ -32,11 +32,12 @@ describe("error logging with circular error metadata", () => {
     assert.equal(spy.callCount, 1, "expected exactly one log line");
     const line = spy.firstCall.args[0];
     assert.isString(line);
-    console;
+
     const parsed = JSON.parse(line);
     assert.equal(parsed.level, "error");
-    assert.include(parsed.message, "boom");
-    assert.include(parsed.message, "already exists");
+    assert.equal(parsed.message.message, "boom");
+    assert.equal(parsed.message.detail, "Key (x)=(1) already exists.");
+    assert.equal(parsed.message.self, "[Circular]");
   });
 
   it("still logs structured fields for a non-circular error", () => {
@@ -50,5 +51,20 @@ describe("error logging with circular error metadata", () => {
     const parsed = JSON.parse(spy.firstCall.args[0]);
     assert.equal(parsed.message.message, "plain");
     assert.equal(parsed.message.detail, "some detail");
+  });
+
+  it("keeps message and stack of nested errors", () => {
+    const spy = sandbox.stub(originalConsole, "error");
+
+    const root = new Error("root cause");
+    const wrapper = new Error("wrapper", { cause: root });
+    const agg = new AggregateError([new Error("first")], "many");
+
+    error({ wrapper, agg });
+
+    const parsed = JSON.parse(spy.firstCall.args[0]);
+    assert.equal(parsed.message.wrapper.cause.message, "root cause");
+    assert.isString(parsed.message.wrapper.cause.stack);
+    assert.equal(parsed.message.agg.errors[0].message, "first");
   });
 });
