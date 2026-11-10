@@ -268,14 +268,15 @@ function normalizeForLog(err, seen) {
     seen.delete(err);
     return { name: "Set", values };
   }
-  const ctorName = err.constructor?.name;
+  const ctor = readDataProperty(Object.getPrototypeOf(err) ?? {}, "constructor");
+  const ctorName = typeof ctor === "function" ? ctor.name : void 0;
   const name = readDataProperty(err, "name") ?? ctorName;
-  const out = {
+  const out = Object.assign(/* @__PURE__ */ Object.create(null), {
     // plain objects/arrays-of-data do not need a name, it is only noise
     name: name === "Object" ? void 0 : name,
     message: readDataProperty(err, "message"),
     stack: readErrorStack(err)
-  };
+  });
   for (const key of Object.getOwnPropertyNames(err)) {
     if (!(key in out)) {
       const value2 = readDataProperty(err, key);

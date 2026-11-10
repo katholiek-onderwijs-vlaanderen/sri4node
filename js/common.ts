@@ -155,14 +155,17 @@ function normalizeForLog(err: unknown, seen: WeakSet<object>): unknown {
     return { name: "Set", values };
   }
 
-  const ctorName = (err as object).constructor?.name;
+  const ctor = readDataProperty(Object.getPrototypeOf(err) ?? {}, "constructor");
+  const ctorName = typeof ctor === "function" ? ctor.name : undefined;
   const name = readDataProperty(err, "name") ?? ctorName;
-  const out: Record<string, unknown> = {
+  // null prototype: the `key in out` check below must only match fields initialized here,
+  // not inherited Object.prototype members like constructor, toString or __proto__
+  const out: Record<string, unknown> = Object.assign(Object.create(null), {
     // plain objects/arrays-of-data do not need a name, it is only noise
     name: name === "Object" ? undefined : name,
     message: readDataProperty(err, "message"),
     stack: readErrorStack(err),
-  };
+  });
   for (const key of Object.getOwnPropertyNames(err)) {
     if (!(key in out)) {
       const value = readDataProperty(err, key);

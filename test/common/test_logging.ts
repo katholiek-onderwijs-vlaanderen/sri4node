@@ -340,4 +340,23 @@ describe("error logging with circular error metadata", () => {
     assert.equal(result.toJSON, "just data");
     assert.equal(result.value, 1);
   });
+
+  it("keeps own metadata fields named like Object.prototype members", () => {
+    const err: any = new Error("proto names");
+    err.constructor = "my-constructor";
+    err.toString = "my-toString";
+    err.hasOwnProperty = "my-hasOwnProperty";
+
+    const result: any = errorToLogObject(err);
+    assert.equal(result.constructor, "my-constructor");
+    assert.equal(result.toString, "my-toString");
+    assert.equal(result.hasOwnProperty, "my-hasOwnProperty");
+  });
+
+  it("keeps an own __proto__ field as data", () => {
+    const obj = JSON.parse('{"__proto__": {"x": 1}, "y": 2}');
+    const result: any = errorToLogObject(obj);
+    assert.deepEqual(Object.getOwnPropertyDescriptor(result, "__proto__")?.value, { x: 1 });
+    assert.equal(result.y, 2);
+  });
 });
