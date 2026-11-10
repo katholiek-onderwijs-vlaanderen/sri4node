@@ -258,7 +258,9 @@ function errorToLogObject(err, seen = /* @__PURE__ */ new WeakSet()) {
   }
   seen.add(err);
   if (Array.isArray(err)) {
-    return err.map((item) => errorToLogObject(item, seen));
+    const result2 = err.map((item) => errorToLogObject(item, seen));
+    seen.delete(err);
+    return result2;
   }
   const source = err;
   const out = {
@@ -268,7 +270,7 @@ function errorToLogObject(err, seen = /* @__PURE__ */ new WeakSet()) {
   };
   for (const key of Object.getOwnPropertyNames(err)) {
     if (!(key in out)) {
-      out[key] = errorToLogObject(source[key], seen);
+      out[key] = source[key];
     }
   }
   const result = Object.fromEntries(
