@@ -9,6 +9,12 @@ cfr. [keepachangelog.com](https://keepachangelog.com/en/1.1.0/)
 - `Fixed` for any bug fixes.
 - `Security` in case of vulnerabilities.
 
+## version 2.3.48 (10-11-2026)
+
+### Changed
+
+- logging improvements and make `error()` and `debug()` more consistent (similar interface: one argument that can be string, object or function generating string or object)
+
 ## version 2.3.47 (05-11-2026)
 
 ### Added
@@ -20,7 +26,7 @@ cfr. [keepachangelog.com](https://keepachangelog.com/en/1.1.0/)
 - schema validation failures no longer log the complete document and json schema, unless the `trace` log channel is enabled (the document can contain personal data)
 - the request id (for logging) is kept in node's built-in AsyncLocalStorage instead of express-http-context (cls-hooked), which made every promise a lot more expensive (about 2x faster for big batches)
 - `POST /setlogdebug` and `PUT /log` return 403 Forbidden unless `logRoutesSecret` is configured and sent in the `x-sri4node-log-secret` header, and `POST /setlogdebug` only accepts a json body
-- improved logging (everything is nog logged the sri4node log functions; also added `error` en `warning` as new always enabled log channels)
+- improved logging (everything is now logged with the sri4node log functions; also added `error` en `warning` as new always enabled log channels)
 
 ### Deprecated
 
