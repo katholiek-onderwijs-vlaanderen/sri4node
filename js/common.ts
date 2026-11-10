@@ -74,6 +74,47 @@ const isLogChannelEnabled = (channel: TDebugChannel | "all"): boolean => {
 };
 
 /**
+ * Reads a property without invoking getters, so a throwing accessor cannot break logging.
+ */
+function readDataProperty(obj: object, key: string): unknown {
+  const descriptor = Object.getOwnPropertyDescriptor(obj, key);
+  if (descriptor && "value" in descriptor) {
+    return descriptor.value;
+  }
+  // inherited properties (for example Error.prototype.name) or accessors: only read data values
+  let proto = Object.getPrototypeOf(obj);
+  while (proto && proto !== Object.prototype) {
+    const inherited = Object.getOwnPropertyDescriptor(proto, key);
+    if (inherited) {
+      return "value" in inherited ? inherited.value : undefined;
+    }
+    proto = Object.getPrototypeOf(proto);
+  }
+  return undefined;
+}
+
+function errorToLogObject(err: unknown, seen: WeakSet<object> = new WeakSet()): unknown {
+  try {
+    return normalizeForLog(err, seen);
+  } catch {
+    // never let normalization break the caller (for example inside a catch block)
+    return { value: "[Unserializable error]", errorType: typeof err };
+  }
+}
+
+/**
+ * The 'stack' of an Error is an accessor in recent V8 versions, so readDataProperty() does not
+ * see it. The V8 stack getter is not user code, but we still guard it.
+ */
+function readErrorStack(err: object): unknown {
+  try {
+    return (err as { stack?: unknown }).stack;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
  * Turns an Error (or any object, like SriError which does not extend Error) into a plain
  * object so logging keeps name, message, stack and own properties (for example PostgreSQL's
  * 'detail' and 'constraint', or SriError's 'status' and 'body').
@@ -81,7 +122,7 @@ const isLogChannelEnabled = (channel: TDebugChannel | "all"): boolean => {
  * Nested values are normalized the same way (for example an Error's 'cause' or the items of
  * an AggregateError's 'errors'). Circular references are replaced by "[Circular]".
  */
-function errorToLogObject(err: unknown, seen: WeakSet<object> = new WeakSet()): unknown {
+function normalizeForLog(err: unknown, seen: WeakSet<object>): unknown {
   if (typeof err !== "object" || err === null) {
     return err;
   }
@@ -100,15 +141,15 @@ function errorToLogObject(err: unknown, seen: WeakSet<object> = new WeakSet()): 
     return result;
   }
 
-  const source = err as Record<string, unknown>;
+  const name = readDataProperty(err, "name") ?? (err as object).constructor?.name;
   const out: Record<string, unknown> = {
-    name: source.name ?? err.constructor?.name,
-    message: source.message,
-    stack: source.stack,
+    name,
+    message: readDataProperty(err, "message"),
+    stack: readErrorStack(err),
   };
   for (const key of Object.getOwnPropertyNames(err)) {
     if (!(key in out)) {
-      out[key] = source[key];
+      out[key] = readDataProperty(err, key);
     }
   }
   const result = Object.fromEntries(
@@ -119,7 +160,6 @@ function errorToLogObject(err: unknown, seen: WeakSet<object> = new WeakSet()): 
   seen.delete(err);
   return result;
 }
-
 function logToJson(level: string, channel: string, reqId: string | undefined, message: unknown) {
   const span = trace.getSpan(context.active());
   const spanCtx = span?.spanContext();
@@ -156,7 +196,7 @@ const debugAnyChannelAllowed: TDebugLogFunction = (channel, output) => {
 
     let logLine;
     if (global.sri4node_configuration?.logdebug.json) {
-      logLine = logToJson("info", channel, reqId, value);
+      logLine = logToJson("info", channel, reqId, errorToLogObject(value));
     } else {
       const text =
         typeof value === "string"

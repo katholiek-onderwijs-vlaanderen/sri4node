@@ -1,6 +1,6 @@
 import { assert } from "chai";
 import sinon from "sinon";
-import { error, errorToLogObject } from "../../js/common";
+import { debugAnyChannelAllowed, error, errorToLogObject } from "../../js/common";
 import { originalConsole } from "../../js/consoleProxy";
 
 describe("error logging with circular error metadata", () => {
@@ -80,5 +80,40 @@ describe("error logging with circular error metadata", () => {
   it("returns a Date unchanged from errorToLogObject", () => {
     const date = new Date("2026-01-02T03:04:05Z");
     assert.strictEqual(errorToLogObject(date), date);
+  });
+
+  it("does not throw when an error has a throwing getter", () => {
+    const err: any = new Error("getter test");
+    Object.defineProperty(err, "detail", {
+      enumerable: true,
+      get() {
+        throw new Error("boom in getter");
+      },
+    });
+
+    assert.doesNotThrow(() => errorToLogObject(err));
+    const result: any = errorToLogObject(err);
+    assert.equal(result.message, "getter test");
+  });
+
+  it("serializes an Error passed to debug with its message and stack", () => {
+    const spy = sandbox.stub(originalConsole, "log");
+    (global as any).sri4node_configuration.logdebug.channels = "all";
+
+    debugAnyChannelAllowed("error", new Error("debug boom"));
+
+    const parsed = JSON.parse(spy.firstCall.args[0]);
+    assert.equal(parsed.message.message, "debug boom");
+    assert.isString(parsed.message.stack);
+  });
+
+  it("serializes nested Errors in a debug payload", () => {
+    const spy = sandbox.stub(originalConsole, "log");
+    (global as any).sri4node_configuration.logdebug.channels = "all";
+
+    debugAnyChannelAllowed("error", { params: { cause: new Error("nested") } });
+
+    const parsed = JSON.parse(spy.firstCall.args[0]);
+    assert.equal(parsed.message.params.cause.message, "nested");
   });
 });

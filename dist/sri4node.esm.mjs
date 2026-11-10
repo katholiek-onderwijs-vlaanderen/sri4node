@@ -210,7 +210,36 @@ function hrtimeToMilliseconds([seconds, nanoseconds]) {
 var isLogChannelEnabled = (channel) => {
   return channel === "error" || channel === "warning" || global.sri4node_configuration === void 0 || global.sri4node_configuration.logdebug && (global.sri4node_configuration.logdebug.channels === "all" || channel !== "all" && global.sri4node_configuration.logdebug.channels.has(channel));
 };
+function readDataProperty(obj, key) {
+  const descriptor = Object.getOwnPropertyDescriptor(obj, key);
+  if (descriptor && "value" in descriptor) {
+    return descriptor.value;
+  }
+  let proto = Object.getPrototypeOf(obj);
+  while (proto && proto !== Object.prototype) {
+    const inherited = Object.getOwnPropertyDescriptor(proto, key);
+    if (inherited) {
+      return "value" in inherited ? inherited.value : void 0;
+    }
+    proto = Object.getPrototypeOf(proto);
+  }
+  return void 0;
+}
 function errorToLogObject(err, seen = /* @__PURE__ */ new WeakSet()) {
+  try {
+    return normalizeForLog(err, seen);
+  } catch {
+    return { value: "[Unserializable error]", errorType: typeof err };
+  }
+}
+function readErrorStack(err) {
+  try {
+    return err.stack;
+  } catch {
+    return void 0;
+  }
+}
+function normalizeForLog(err, seen) {
   if (typeof err !== "object" || err === null) {
     return err;
   }
@@ -226,15 +255,15 @@ function errorToLogObject(err, seen = /* @__PURE__ */ new WeakSet()) {
     seen.delete(err);
     return result2;
   }
-  const source = err;
+  const name = readDataProperty(err, "name") ?? err.constructor?.name;
   const out = {
-    name: source.name ?? err.constructor?.name,
-    message: source.message,
-    stack: source.stack
+    name,
+    message: readDataProperty(err, "message"),
+    stack: readErrorStack(err)
   };
   for (const key of Object.getOwnPropertyNames(err)) {
     if (!(key in out)) {
-      out[key] = source[key];
+      out[key] = readDataProperty(err, key);
     }
   }
   const result = Object.fromEntries(
@@ -262,7 +291,7 @@ var debugAnyChannelAllowed = (channel, output) => {
     const value2 = typeof output === "function" ? output() : output;
     let logLine;
     if (global.sri4node_configuration?.logdebug.json) {
-      logLine = logToJson("info", channel, reqId, value2);
+      logLine = logToJson("info", channel, reqId, errorToLogObject(value2));
     } else {
       const text = typeof value2 === "string" ? value2 : util.inspect(value2, { depth: 3, breakLength: Infinity });
       logLine = `${reqId ? `[reqId:${reqId}]` : ""}[${channel}] ${text}`;
