@@ -91,7 +91,9 @@ function errorToLogObject(err: unknown, seen: WeakSet<object> = new WeakSet()): 
   seen.add(err);
 
   if (Array.isArray(err)) {
-    return err.map((item) => errorToLogObject(item, seen));
+    const result = err.map((item) => errorToLogObject(item, seen));
+    seen.delete(err);
+    return result;
   }
 
   const source = err as Record<string, unknown>;
