@@ -240,11 +240,14 @@ function readErrorStack(err) {
   }
 }
 function normalizeForLog(err, seen) {
+  if (typeof err === "bigint") {
+    return err.toString();
+  }
   if (typeof err !== "object" || err === null) {
     return err;
   }
   if (err instanceof Date) {
-    return err;
+    return Number.isNaN(err.getTime()) ? "Invalid Date" : Date.prototype.toISOString.call(err);
   }
   if (seen.has(err)) {
     return "[Circular]";
@@ -255,15 +258,30 @@ function normalizeForLog(err, seen) {
     seen.delete(err);
     return result2;
   }
-  const name = readDataProperty(err, "name") ?? err.constructor?.name;
+  if (err instanceof Map) {
+    const entries = errorToLogObject(Array.from(err.entries()), seen);
+    seen.delete(err);
+    return { name: "Map", entries };
+  }
+  if (err instanceof Set) {
+    const values = errorToLogObject(Array.from(err.values()), seen);
+    seen.delete(err);
+    return { name: "Set", values };
+  }
+  const ctorName = err.constructor?.name;
+  const name = readDataProperty(err, "name") ?? ctorName;
   const out = {
-    name,
+    // plain objects/arrays-of-data do not need a name, it is only noise
+    name: name === "Object" ? void 0 : name,
     message: readDataProperty(err, "message"),
     stack: readErrorStack(err)
   };
   for (const key of Object.getOwnPropertyNames(err)) {
     if (!(key in out)) {
-      out[key] = readDataProperty(err, key);
+      const value2 = readDataProperty(err, key);
+      if (key !== "toJSON" || typeof value2 !== "function") {
+        out[key] = value2;
+      }
     }
   }
   const result = Object.fromEntries(

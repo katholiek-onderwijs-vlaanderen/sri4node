@@ -123,12 +123,15 @@ function readErrorStack(err: object): unknown {
  * an AggregateError's 'errors'). Circular references are replaced by "[Circular]".
  */
 function normalizeForLog(err: unknown, seen: WeakSet<object>): unknown {
+  if (typeof err === "bigint") {
+    return err.toString();
+  }
   if (typeof err !== "object" || err === null) {
     return err;
   }
   if (err instanceof Date) {
-    // keep the Date itself: JSON.stringify applies toJSON(), util.inspect shows it unquoted
-    return err;
+    // convert here instead of relying on Date.prototype.toJSON, which could be overridden
+    return Number.isNaN(err.getTime()) ? "Invalid Date" : Date.prototype.toISOString.call(err);
   }
   if (seen.has(err)) {
     return "[Circular]";
@@ -141,15 +144,33 @@ function normalizeForLog(err: unknown, seen: WeakSet<object>): unknown {
     return result;
   }
 
-  const name = readDataProperty(err, "name") ?? (err as object).constructor?.name;
+  if (err instanceof Map) {
+    const entries = errorToLogObject(Array.from(err.entries()), seen);
+    seen.delete(err);
+    return { name: "Map", entries };
+  }
+  if (err instanceof Set) {
+    const values = errorToLogObject(Array.from(err.values()), seen);
+    seen.delete(err);
+    return { name: "Set", values };
+  }
+
+  const ctorName = (err as object).constructor?.name;
+  const name = readDataProperty(err, "name") ?? ctorName;
   const out: Record<string, unknown> = {
-    name,
+    // plain objects/arrays-of-data do not need a name, it is only noise
+    name: name === "Object" ? undefined : name,
     message: readDataProperty(err, "message"),
     stack: readErrorStack(err),
   };
   for (const key of Object.getOwnPropertyNames(err)) {
     if (!(key in out)) {
-      out[key] = readDataProperty(err, key);
+      const value = readDataProperty(err, key);
+      // never copy callable serialization hooks: JSON.stringify would invoke them
+      // outside of our guard, and a throwing toJSON would break the logging
+      if (key !== "toJSON" || typeof value !== "function") {
+        out[key] = value;
+      }
     }
   }
   const result = Object.fromEntries(

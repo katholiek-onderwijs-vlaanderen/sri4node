@@ -77,9 +77,9 @@ describe("error logging with circular error metadata", () => {
     assert.equal(parsed.message.params[0], "2026-01-02T03:04:05.000Z");
   });
 
-  it("returns a Date unchanged from errorToLogObject", () => {
+  it("returns a Date as ISO string from errorToLogObject", () => {
     const date = new Date("2026-01-02T03:04:05Z");
-    assert.strictEqual(errorToLogObject(date), date);
+    assert.strictEqual(errorToLogObject(date), "2026-01-02T03:04:05.000Z");
   });
 
   it("does not throw when an error has a throwing getter", () => {
@@ -115,5 +115,229 @@ describe("error logging with circular error metadata", () => {
 
     const parsed = JSON.parse(spy.firstCall.args[0]);
     assert.equal(parsed.message.params.cause.message, "nested");
+  });
+
+  it("serializes bigint metadata as a string instead of throwing", () => {
+    const spy = sandbox.stub(originalConsole, "error");
+
+    const err: any = new Error("bigint boom");
+    err.id = 123n;
+
+    assert.doesNotThrow(() => error(err));
+
+    const parsed = JSON.parse(spy.firstCall.args[0]);
+    assert.equal(parsed.message.message, "bigint boom");
+    assert.equal(parsed.message.id, "123");
+  });
+
+  it("keeps Map entries in error metadata", () => {
+    const spy = sandbox.stub(originalConsole, "error");
+
+    const err: any = new Error("map boom");
+    err.context = new Map([["resource", "/persons/123"]]);
+
+    error(err);
+
+    const parsed = JSON.parse(spy.firstCall.args[0]);
+    assert.deepEqual(parsed.message.context.entries, [["resource", "/persons/123"]]);
+  });
+
+  it("keeps Set entries in error metadata", () => {
+    const spy = sandbox.stub(originalConsole, "error");
+
+    const err: any = new Error("set boom");
+    err.ids = new Set(["a", "b"]);
+
+    error(err);
+
+    const parsed = JSON.parse(spy.firstCall.args[0]);
+    assert.deepEqual(parsed.message.ids.values, ["a", "b"]);
+  });
+
+  it("keeps Map entries in text mode", () => {
+    (global as any).sri4node_configuration.logdebug.json = false;
+    const spy = sandbox.stub(console, "error");
+
+    const err: any = new Error("map text boom");
+    err.context = new Map([["resource", "/persons/123"]]);
+
+    error(err);
+
+    const printed = spy.firstCall.args.map(String).join(" ");
+    assert.include(printed, "/persons/123");
+  });
+
+  it("passes primitives through unchanged", () => {
+    assert.strictEqual(errorToLogObject(undefined), undefined);
+    assert.strictEqual(errorToLogObject(null), null);
+    assert.strictEqual(errorToLogObject("txt"), "txt");
+    assert.strictEqual(errorToLogObject(42), 42);
+  });
+
+  it("logs a plain string as a string in JSON mode", () => {
+    const spy = sandbox.stub(originalConsole, "error");
+    error("just text");
+    const parsed = JSON.parse(spy.firstCall.args[0]);
+    assert.equal(parsed.message, "just text");
+    assert.equal(parsed.level, "error");
+  });
+
+  it("does not mark shared (non-circular) references as circular", () => {
+    const shared = { a: 1 };
+    const result: any = errorToLogObject({ first: shared, second: shared });
+    assert.deepEqual(result.first, { a: 1 });
+    assert.deepEqual(result.second, { a: 1 });
+  });
+
+  it("handles a cycle through an array", () => {
+    const arr: any[] = [];
+    arr.push(arr);
+    const result: any = errorToLogObject({ arr });
+    assert.equal(result.arr[0], "[Circular]");
+  });
+
+  it("handles a circular Map", () => {
+    const map = new Map<string, unknown>();
+    map.set("self", map);
+    const result: any = errorToLogObject({ map });
+    assert.equal(result.map.entries[0][1], "[Circular]");
+  });
+
+  it("normalizes Errors nested in a Map and Set", () => {
+    const result: any = errorToLogObject({
+      map: new Map([["e", new Error("in map")]]),
+      set: new Set([new Error("in set")]),
+    });
+    assert.equal(result.map.entries[0][1].message, "in map");
+    assert.equal(result.set.values[0].message, "in set");
+  });
+
+  it("keeps Map entries with non-string keys", () => {
+    const result: any = errorToLogObject({ map: new Map([[1, "one"]]) });
+    assert.deepEqual(result.map.entries, [[1, "one"]]);
+  });
+
+  it("logs a SriError-like object that does not extend Error", () => {
+    class SriError {
+      status = 400;
+      body = { errors: [{ code: "x", msg: "bad" }] };
+    }
+    const result: any = errorToLogObject(new SriError());
+    assert.equal(result.name, "SriError");
+    assert.equal(result.status, 400);
+    assert.equal(result.body.errors[0].code, "x");
+  });
+
+  it("keeps a non-Error cause", () => {
+    const err = new Error("outer", { cause: "string cause" });
+    const result: any = errorToLogObject(err);
+    assert.equal(result.cause, "string cause");
+  });
+
+  it("does not throw when message, name or stack are throwing getters", () => {
+    const err: any = new Error("x");
+    for (const key of ["name", "message", "stack"]) {
+      Object.defineProperty(err, key, {
+        get() {
+          throw new Error(`boom in ${key}`);
+        },
+      });
+    }
+    assert.doesNotThrow(() => errorToLogObject(err));
+  });
+
+  it("does not throw in JSON mode when metadata has a throwing getter", () => {
+    const spy = sandbox.stub(originalConsole, "error");
+    const err: any = new Error("getter json");
+    Object.defineProperty(err, "detail", {
+      enumerable: true,
+      get() {
+        throw new Error("boom");
+      },
+    });
+    assert.doesNotThrow(() => error(err));
+    const parsed = JSON.parse(spy.firstCall.args[0]);
+    assert.equal(parsed.message.message, "getter json");
+  });
+
+  it("returns the fallback object when normalization throws", () => {
+    const proxy = new Proxy(
+      {},
+      {
+        ownKeys() {
+          throw new Error("proxy boom");
+        },
+      },
+    );
+    const result: any = errorToLogObject(proxy);
+    assert.equal(result.value, "[Unserializable error]");
+  });
+
+  it("serializes bigint in nested arrays and debug payloads", () => {
+    const result: any = errorToLogObject({ ids: [1n, 2n] });
+    assert.deepEqual(result.ids, ["1", "2"]);
+  });
+
+  it("debug accepts a function that returns an object", () => {
+    const spy = sandbox.stub(originalConsole, "log");
+    (global as any).sri4node_configuration.logdebug.channels = "all";
+    debugAnyChannelAllowed("general", () => ({ a: 1 }));
+    const parsed = JSON.parse(spy.firstCall.args[0]);
+    assert.equal(parsed.message.a, 1);
+  });
+
+  it("debug does not log when the channel is not enabled", () => {
+    const spy = sandbox.stub(originalConsole, "log");
+    debugAnyChannelAllowed("general", "hidden");
+    assert.equal(spy.callCount, 0);
+  });
+
+  it("logs an Error in text mode with its message", () => {
+    (global as any).sri4node_configuration.logdebug.json = false;
+    const spy = sandbox.stub(console, "error");
+    error(new Error("text boom"));
+    const printed = spy.firstCall.args.map(String).join(" ");
+    assert.include(printed, "text boom");
+  });
+
+  it("logs a plain string in text mode", () => {
+    (global as any).sri4node_configuration.logdebug.json = false;
+    const spy = sandbox.stub(console, "error");
+    error("plain text");
+    assert.include(spy.firstCall.args.map(String).join(" "), "plain text");
+  });
+
+  it("does not copy a throwing toJSON hook from an error", () => {
+    const spy = sandbox.stub(originalConsole, "error");
+
+    const err: any = new Error("toJSON boom");
+    err.toJSON = () => {
+      throw new Error("toJSON threw");
+    };
+
+    assert.doesNotThrow(() => error(err));
+
+    const parsed = JSON.parse(spy.firstCall.args[0]);
+    assert.equal(parsed.message.message, "toJSON boom");
+    assert.notProperty(parsed.message, "toJSON");
+  });
+
+  it("does not copy a throwing toJSON hook from nested metadata", () => {
+    const result: any = errorToLogObject({
+      nested: {
+        toJSON() {
+          throw new Error("nested toJSON threw");
+        },
+        value: 1,
+      },
+    });
+    assert.equal(result.nested.value, 1);
+    assert.doesNotThrow(() => JSON.stringify(result));
+  });
+
+  it("keeps a non-callable toJSON property as metadata", () => {
+    const result: any = errorToLogObject({ toJSON: "just data", value: 1 });
+    assert.equal(result.toJSON, "just data");
+    assert.equal(result.value, 1);
   });
 });
