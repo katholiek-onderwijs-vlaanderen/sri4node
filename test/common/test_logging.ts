@@ -1,6 +1,6 @@
 import { assert } from "chai";
 import sinon from "sinon";
-import { error } from "../../js/common";
+import { error, errorToLogObject } from "../../js/common";
 import { originalConsole } from "../../js/consoleProxy";
 
 describe("error logging with circular error metadata", () => {
@@ -66,5 +66,19 @@ describe("error logging with circular error metadata", () => {
     assert.equal(parsed.message.wrapper.cause.message, "root cause");
     assert.isString(parsed.message.wrapper.cause.stack);
     assert.equal(parsed.message.agg.errors[0].message, "first");
+  });
+
+  it("keeps Date values in metadata", () => {
+    const spy = sandbox.stub(originalConsole, "error");
+
+    error({ params: [new Date("2026-01-02T03:04:05Z")] });
+
+    const parsed = JSON.parse(spy.firstCall.args[0]);
+    assert.equal(parsed.message.params[0], "2026-01-02T03:04:05.000Z");
+  });
+
+  it("returns a Date unchanged from errorToLogObject", () => {
+    const date = new Date("2026-01-02T03:04:05Z");
+    assert.strictEqual(errorToLogObject(date), date);
   });
 });

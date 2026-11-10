@@ -85,6 +85,10 @@ function errorToLogObject(err: unknown, seen: WeakSet<object> = new WeakSet()): 
   if (typeof err !== "object" || err === null) {
     return err;
   }
+  if (err instanceof Date) {
+    // keep the Date itself: JSON.stringify applies toJSON(), util.inspect shows it unquoted
+    return err;
+  }
   if (seen.has(err)) {
     return "[Circular]";
   }

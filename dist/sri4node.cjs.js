@@ -253,6 +253,9 @@ function errorToLogObject(err, seen = /* @__PURE__ */ new WeakSet()) {
   if (typeof err !== "object" || err === null) {
     return err;
   }
+  if (err instanceof Date) {
+    return err;
+  }
   if (seen.has(err)) {
     return "[Circular]";
   }
