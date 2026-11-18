@@ -4932,6 +4932,8 @@ var listRegisteredRoutes = (app) => {
 };
 async function configure(app, sriConfig) {
   app.disable("x-powered-by");
+  const logdebug = createDebugLogConfigObject(sriConfig.logdebug ?? { channels: [] });
+  global.sri4node_configuration = { logdebug };
   try {
     sriConfig.resources.forEach((resource2) => {
       [
@@ -5036,7 +5038,7 @@ async function configure(app, sriConfig) {
     const resolvedSriConfig = {
       ...sriConfig,
       informationSchema: currentInformationSchema,
-      logdebug: createDebugLogConfigObject(sriConfig.logdebug ?? { channels: [] }),
+      logdebug,
       utils,
       db,
       dbR,

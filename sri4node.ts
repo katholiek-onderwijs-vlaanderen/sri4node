@@ -790,6 +790,12 @@ async function configure(app: Application, sriConfig: TSriConfig): Promise<TSriS
   // make sure no x-powered-by header is being sent
   app.disable("x-powered-by");
 
+  // Install the log configuration first, so logging during initialization already respects
+  // sriConfig.logdebug. Until resolvedSriConfig is ready, only 'logdebug' is available:
+  // the logging functions do not use any other field.
+  const logdebug = createDebugLogConfigObject(sriConfig.logdebug ?? { channels: [] });
+  global.sri4node_configuration = { logdebug } as TResolvedSriConfig;
+
   try {
     sriConfig.resources.forEach((resource) => {
       // initialize undefined hooks in all resources with empty list
@@ -928,7 +934,7 @@ async function configure(app: Application, sriConfig: TSriConfig): Promise<TSriS
     const resolvedSriConfig = {
       ...sriConfig,
       informationSchema: currentInformationSchema,
-      logdebug: createDebugLogConfigObject(sriConfig.logdebug ?? { channels: [] }),
+      logdebug,
       utils,
       db,
       dbR,
