@@ -1792,6 +1792,7 @@ export {
   mapUtils,
   schemaUtils,
   utils,
+  errorToLogObject,
 };
 
 export * from "./js/typeDefinitions";
