@@ -1317,7 +1317,7 @@ async function phaseSyncedSettle(jobList, { concurrency, beforePhaseHooks } = {}
     const startQueuedJob = () => {
       if (!hasFreeSlot()) {
         error(
-          "ERROR: PhaseSyncer: unexpected startQueuedJob() call while max number of concurrent jobs is still running ! -> NOT starting queued job"
+          "PhaseSyncer: unexpected startQueuedJob() call while max number of concurrent jobs is still running ! -> NOT starting queued job"
         );
       } else {
         if (queuedJobs.size > 0) {
@@ -5719,6 +5719,7 @@ export {
   configure,
   debugAnyChannelAllowed as debug,
   error,
+  errorToLogObject,
   isLikeCustomRouteDefinition,
   isNonStreamingCustomRouteDefinition,
   isStreamingCustomRouteDefinition,

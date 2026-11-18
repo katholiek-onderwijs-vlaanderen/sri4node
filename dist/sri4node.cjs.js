@@ -33,6 +33,7 @@ __export(index_exports, {
   configure: () => configure,
   debug: () => debugAnyChannelAllowed,
   error: () => error,
+  errorToLogObject: () => errorToLogObject,
   isLikeCustomRouteDefinition: () => isLikeCustomRouteDefinition,
   isNonStreamingCustomRouteDefinition: () => isNonStreamingCustomRouteDefinition,
   isStreamingCustomRouteDefinition: () => isStreamingCustomRouteDefinition,
@@ -1356,7 +1357,7 @@ async function phaseSyncedSettle(jobList, { concurrency, beforePhaseHooks } = {}
     const startQueuedJob = () => {
       if (!hasFreeSlot()) {
         error(
-          "ERROR: PhaseSyncer: unexpected startQueuedJob() call while max number of concurrent jobs is still running ! -> NOT starting queued job"
+          "PhaseSyncer: unexpected startQueuedJob() call while max number of concurrent jobs is still running ! -> NOT starting queued job"
         );
       } else {
         if (queuedJobs.size > 0) {
@@ -5759,6 +5760,7 @@ async function configure(app, sriConfig) {
   configure,
   debug,
   error,
+  errorToLogObject,
   isLikeCustomRouteDefinition,
   isNonStreamingCustomRouteDefinition,
   isStreamingCustomRouteDefinition,
