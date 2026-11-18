@@ -9,6 +9,12 @@ cfr. [keepachangelog.com](https://keepachangelog.com/en/1.1.0/)
 - `Fixed` for any bug fixes.
 - `Security` in case of vulnerabilities.
 
+## version 2.3.49 (18-11-2026)
+
+### Changed
+
+- exported errorToLogObject + set logdebug config as early as possible
+
 ## version 2.3.48 (10-11-2026)
 
 ### Changed
