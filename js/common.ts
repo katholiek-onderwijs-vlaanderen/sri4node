@@ -1754,6 +1754,13 @@ function generateSriRequest(
         emitClose: true,
       });
       generatedSriRequest.inStream = expressRequest.pipe(inStream);
+      // pipe() does not propagate a client abort: destroy inStream explicitly so
+      // consumers get an 'error' instead of waiting forever for 'end'
+      expressRequest.on("close", () => {
+        if (!expressRequest.complete && !inStream.destroyed) {
+          inStream.destroy(new Error("client aborted the request"));
+        }
+      });
       generatedSriRequest.outStream = outStream.pipe(expressResponse);
       generatedSriRequest.setHeader = (k, v) => expressResponse.set(k, v);
       generatedSriRequest.setStatus = (s) => expressResponse.status(s);

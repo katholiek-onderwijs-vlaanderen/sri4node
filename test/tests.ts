@@ -101,6 +101,7 @@ describe("Sri4node PURE UNIT TESTS", () => {
   runTestIfNeeded("./common/test_requestContext.ts");
   runTestIfNeeded("./common/test_phaseSyncedSettle.ts");
   runTestIfNeeded("./common/test_logging.ts");
+  runTestIfNeeded("./common/test_streaming_abort.ts");
 });
 
 describe("Sri4node VALIDATION AT STARTUP TESTS", function () {

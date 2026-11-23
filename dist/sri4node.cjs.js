@@ -1090,6 +1090,11 @@ function generateSriRequest(expressRequest = void 0, expressResponse = void 0, b
         emitClose: true
       });
       generatedSriRequest.inStream = expressRequest.pipe(inStream);
+      expressRequest.on("close", () => {
+        if (!expressRequest.complete && !inStream.destroyed) {
+          inStream.destroy(new Error("client aborted the request"));
+        }
+      });
       generatedSriRequest.outStream = outStream.pipe(expressResponse);
       generatedSriRequest.setHeader = (k, v) => expressResponse.set(k, v);
       generatedSriRequest.setStatus = (s) => expressResponse.status(s);
