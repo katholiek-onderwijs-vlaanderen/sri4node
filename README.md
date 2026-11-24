@@ -993,12 +993,21 @@ The possbile scenario's:
       filePromises.push(p);
     });
 
-    // rejects when busBoy emits 'error' (e.g. on an aborted upload)
-    await pEvent(sriRequest.busBoy, 'close');
-    if (sriRequest.busBoy.errored) {
-      throw sriRequest.busBoy.errored;
+    // Wait for every file task before propagating a parser or processing error.
+    let fileResults;
+    try {
+      await pEvent(sriRequest.busBoy, 'close');
+      if (sriRequest.busBoy.errored) {
+        throw sriRequest.busBoy.errored;
+      }
+    } finally {
+      fileResults = await Promise.allSettled(filePromises);
     }
-    await Promise.all(filePromises);
+    for (const result of fileResults) {
+      if (result.status === 'rejected') {
+        throw result.reason;
+      }
+    }
     stream.push('OK');
     stream.push(null);
   },
