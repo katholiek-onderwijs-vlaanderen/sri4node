@@ -1754,6 +1754,14 @@ function generateSriRequest(
         emitClose: true,
       });
       generatedSriRequest.inStream = expressRequest.pipe(inStream);
+      // An abort can happen before the streaming handler has attached its listeners
+      // (for example while transformRequest or beforeStreamingHandler is awaited).
+      // Without a listener the 'error' event would crash the process. The error itself
+      // is not lost: it stays available via inStream.errored / inStream.destroyed, and
+      // stream.finished() / stream.pipeline() report it to late consumers.
+      inStream.on("error", (err) => {
+        debug("requests", `streaming request input failed: ${err.message}`);
+      });
       // pipe() does not propagate a client abort: destroy inStream explicitly so
       // consumers get an 'error' instead of waiting forever for 'end'
       expressRequest.on("close", () => {

@@ -6,6 +6,7 @@ import * as streamEqual from "stream-equal";
 import zlib from "zlib";
 import FormData from "form-data";
 import { performance } from "perf_hooks";
+import http from "http";
 
 module.exports = function (httpClient) {
   describe("Custom routes", () => {
@@ -171,6 +172,67 @@ module.exports = function (httpClient) {
       });
       assert.notEqual(p.body.picture, null);
     });
+
+    /**
+     * Start a multipart upload, send part of the body and abort it.
+     * Resolves after the abort, when the server has received the partial body.
+     */
+    const abortedUpload = async () => {
+      const boundary = "----sri4nodeTestBoundary";
+      const req = http.request({
+        host: "localhost",
+        port: 5000,
+        method: "POST",
+        path: "/persons/ab0fb783-0d36-4511-8ca5-9e29390eea4a/upStream",
+        headers: {
+          "content-type": `multipart/form-data; boundary=${boundary}`,
+          "transfer-encoding": "chunked",
+        },
+      });
+      req.on("error", () => {}); // the abort is intended
+      req.write(
+        `--${boundary}\r\n` +
+          'Content-Disposition: form-data; name="image"; filename="test.jpg"\r\n' +
+          "Content-Type: image/jpeg\r\n\r\n" +
+          "partial content without closing boundary",
+      );
+      // give the server time to start the transaction and the streaming handler
+      await sleep(300);
+      req.destroy(); // client abort mid-upload
+    };
+
+    /** Fail clearly instead of hanging until the mocha timeout. */
+    const withTimeout = <T>(p: Promise<T>, ms: number, msg: string): Promise<T> =>
+      Promise.race([
+        p,
+        new Promise<T>((_resolve, reject) => setTimeout(() => reject(new Error(msg)), ms)),
+      ]);
+
+    it("streaming file upload (multipart form) interrupted by the client should not hang or leak", async () => {
+      // more aborted uploads than the pool size (max 16): if each of them would keep its
+      // transaction open, the pool is exhausted and the requests below would hang
+      const nrOfAborts = 20;
+      // for (let i = 0; i < nrOfAborts; i++) {
+      //   await abortedUpload();
+      // }
+
+      await Promise.all(Array.from({ length: nrOfAborts }, () => abortedUpload()));
+
+      // give the server time to roll back
+      await sleep(500);
+
+      for (let i = 0; i < 5; i++) {
+        const response = await withTimeout(
+          httpClient.get({
+            path: "/persons?communities=/communities/8bf649b4-c50a-4ee9-9b02-877aa0a71849",
+            auth: "sabine",
+          }),
+          2000,
+          "request did not finish: db connections leaked by aborted uploads?",
+        );
+        assert.equal(response.status, 200);
+      }
+    }).timeout(30000);
 
     it("onlyCustom should work", async () => {
       const response = await httpClient.get({ path: "/onlyCustom", auth: "kevin" });

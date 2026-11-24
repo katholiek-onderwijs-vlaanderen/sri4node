@@ -1,6 +1,5 @@
-/// <reference types="node" />
 import Express, { Application, Request, Response } from "express";
-import pgPromise from "pg-promise";
+import pgPromise, { IInitOptions } from "pg-promise";
 import stream from "stream";
 import { TResourceDefinition, TSriConfig, TSriRequest, IExtendedDatabaseConnectionParameters, TDebugChannel, TInternalSriRequest, TDebugLogFunction, TErrorLogFunction, TLogDebug, TInformationSchema, TResolvedLogDebug, TResolvedSriConfig } from "./typeDefinitions";
 import * as emt from "./express-middleware-timer";
@@ -141,7 +140,7 @@ declare function transformObjectToRow(obj: Record<string, any>, resourceMapping:
  * @param pgpInitOptions
  * @param extraOptions
  */
-declare function pgInit(pgpInitOptions: pgPromise.IInitOptions<{}, IClient> | undefined, extraOptions: {
+declare function pgInit(pgpInitOptions: IInitOptions | undefined, extraOptions: {
     schema?: pgPromise.ValidSchema | ((dc: any) => pgPromise.ValidSchema) | undefined;
     connectionInitSql?: string;
     monitor: boolean;
@@ -184,7 +183,7 @@ declare function createPreparedStatement(details: pgPromise.IPreparedStatement |
 declare function pgExec(db: pgPromise.IDatabase<unknown, IClient>, query: any, sriRequest?: TSriRequest): Promise<any>;
 declare function pgResult(db: pgPromise.IDatabase<unknown, IClient>, query: any, sriRequest?: TSriRequest): Promise<pgPromise.IResultExt<unknown>>;
 declare function startTransaction(db: pgPromise.IDatabase<unknown, IClient>, mode?: {
-    begin(cap?: boolean | undefined): string;
+    begin(cap?: boolean): string;
 }): Promise<{
     tx: pgPromise.ITask<any>;
     resolveTx: () => Promise<void>;

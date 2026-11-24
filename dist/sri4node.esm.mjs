@@ -18,6 +18,7 @@ import EventEmitter3 from "events";
 import pEvent4 from "p-event";
 import shortid from "shortid";
 import { createHash, timingSafeEqual } from "crypto";
+import * as stream_promises from "stream/promises";
 
 // js/common.ts
 import { URL } from "url";
@@ -1050,6 +1051,9 @@ function generateSriRequest(expressRequest = void 0, expressResponse = void 0, b
         emitClose: true
       });
       generatedSriRequest.inStream = expressRequest.pipe(inStream);
+      inStream.on("error", (err) => {
+        debug("requests", `streaming request input failed: ${err.message}`);
+      });
       expressRequest.on("close", () => {
         if (!expressRequest.complete && !inStream.destroyed) {
           inStream.destroy(new Error("client aborted the request"));
@@ -4830,10 +4834,14 @@ var expressWrapper = (func, sriConfig, mapping, isStreamingRequest, isBatchReque
       }
     }
     if (resp.headersSent) {
-      error({
-        msg: "Error in streaming request after headers were sent; destroying stream.",
-        error: errorToLogObject(err)
-      });
+      if (err instanceof SriError && err.status === 499) {
+        debug("requests", "client aborted the streaming request; destroying stream.");
+      } else {
+        error({
+          msg: "Error in streaming request after headers were sent; destroying stream.",
+          error: errorToLogObject(err)
+        });
+      }
       resp.on("drain", async () => {
         await resp.destroy();
         error("[drain event] Stream is destroyed.");
@@ -5507,6 +5515,13 @@ async function configure(app, sriConfig) {
                       }
                     }
                   }
+                  const clientAbortedError = () => new SriError({
+                    status: 499,
+                    errors: [{ code: "client.aborted.request", msg: "client aborted the request" }]
+                  });
+                  if (sriRequest.inStream.destroyed) {
+                    throw clientAbortedError();
+                  }
                   let keepAliveTimer = null;
                   let stream2;
                   const streamEndEmitter = new EventEmitter3();
@@ -5539,11 +5554,16 @@ async function configure(app, sriConfig) {
                     stream2,
                     global.sriInternalUtils
                   );
-                  if (cr.busBoy && sriRequest.busBoy) {
-                    sriRequest.inStream.pipe(sriRequest.busBoy);
-                  }
+                  const busBoyPipelinePromise = cr.busBoy && sriRequest.busBoy ? stream_promises.pipeline(sriRequest.inStream, sriRequest.busBoy) : Promise.resolve();
+                  busBoyPipelinePromise.catch(() => {
+                  });
                   try {
-                    await streamingHandlerPromise;
+                    await Promise.all([streamingHandlerPromise, busBoyPipelinePromise]);
+                  } catch (err) {
+                    if (sriRequest.inStream.destroyed && !sriRequest.inStream.readableEnded) {
+                      throw clientAbortedError();
+                    }
+                    throw err;
                   } finally {
                     if (keepAliveTimer !== null) {
                       clearInterval(keepAliveTimer);

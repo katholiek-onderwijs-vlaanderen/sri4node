@@ -307,11 +307,16 @@ module.exports = function (sri4node: typeof Sri4Node) {
           }
           if (sriRequest.busBoy !== undefined) {
             sriRequest.busBoy.on("file", async (fieldname, file, info) => {
+              // busboy destroys the file stream with the abort error on an interrupted upload;
+              // without a listener that 'error' event would crash the process. The failure itself
+              // is reported via equalPromise and the busboy 'close'/'error' handling below.
+              file.on("error", () => {});
               const { filename, encoding, mimeType } = info;
               // busboy events are triggered by the incoming data on the socket, outside the request
               // (used in testLogging to check that the request id is still known here)
               sri4node.debug("mocha", `upStream received file ${filename}`);
-              console.log(
+              sri4node.debug(
+                "mocha",
                 `File [${fieldname}]: filename: ${filename}, encoding: ${encoding}, mimetype: ${mimeType}`,
               );
               if (filename === "test.jpg") {
@@ -320,6 +325,9 @@ module.exports = function (sri4node: typeof Sri4Node) {
                 }
                 const fileRead = fs.createReadStream("test/files/test.jpg");
                 const equalPromise = streamEqual.default(file, fileRead);
+                // an aborted upload rejects this promise while the handler already failed
+                // on busboy 'close': mark it handled to avoid an unhandled rejection
+                equalPromise.catch(() => {});
                 sriRequest.userData.attachmentsRcvd.push({ filename, equalPromise });
               } else if (filename === "test.pdf") {
                 if (mimeType !== "application/pdf") {
@@ -327,14 +335,20 @@ module.exports = function (sri4node: typeof Sri4Node) {
                 }
                 const fileRead = fs.createReadStream("test/files/test.pdf");
                 const equalPromise = streamEqual.default(file, fileRead);
+                equalPromise.catch(() => {});
                 sriRequest.userData.attachmentsRcvd.push({ filename, equalPromise });
               } else {
                 throw `Unexpected file received: ${filename}`;
               }
             });
-            // wait until busboy is done
+            // wait until busboy is done (pEvent rejects on 'error' by default)
             await pEvent(sriRequest.busBoy, "close");
-            console.log("busBoy is done");
+            // an aborted upload can close busboy without a complete body: fail explicitly,
+            // so sri4node rolls back the transaction
+            const busBoyError = (sriRequest.busBoy as { errored?: Error | null }).errored;
+            if (busBoyError) {
+              throw busBoyError;
+            }
           }
 
           if (sriRequest.userData.attachmentsRcvd.length !== 2) {

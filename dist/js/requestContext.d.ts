@@ -1,4 +1,3 @@
-/// <reference types="node" />
 import { EventEmitter } from "events";
 /**
  * Information that needs to be available everywhere while handling a request

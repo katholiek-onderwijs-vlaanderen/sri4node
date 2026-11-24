@@ -347,7 +347,7 @@ const batchOperationStreaming: TSriRequestHandlerForBatch = async (
   sriRequest,
   internalUtils,
 ): Promise<TSriResult> => {
-  let keepAliveTimer: NodeJS.Timer | null = null;
+  let keepAliveTimer: ReturnType<typeof setInterval> | null = null;
   const reqBody = sriRequest.body;
   const batchConcurrency = global.overloadProtection.startPipeline(
     Math.min(maxSubListLen(reqBody), global.sri4node_configuration.batchConcurrency || 0),

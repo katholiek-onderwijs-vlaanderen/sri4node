@@ -23,6 +23,8 @@ import pEvent from "p-event";
 import shortid from "shortid";
 import { createHash, timingSafeEqual } from "crypto";
 
+import * as stream_promises from "stream/promises";
+
 import {
   debug,
   error,
@@ -644,10 +646,14 @@ const expressWrapper = (
       }
 
       if (resp.headersSent) {
-        error({
-          msg: "Error in streaming request after headers were sent; destroying stream.",
-          error: errorToLogObject(err),
-        });
+        if (err instanceof SriError && err.status === 499) {
+          debug("requests", "client aborted the streaming request; destroying stream.");
+        } else {
+          error({
+            msg: "Error in streaming request after headers were sent; destroying stream.",
+            error: errorToLogObject(err),
+          });
+        }
         resp.on("drain", async () => {
           await resp.destroy();
           error("[drain event] Stream is destroyed.");
@@ -1508,7 +1514,25 @@ async function configure(app: Application, sriConfig: TSriConfig): Promise<TSriS
                     }
                   }
 
-                  let keepAliveTimer: NodeJS.Timer | null = null;
+                  // A client abort is not a server error: report it as SriError 499
+                  // (nginx convention 'client closed request'), so it is not logged as
+                  // an unexpected error / 500.
+                  const clientAbortedError = () =>
+                    new SriError({
+                      status: 499,
+                      errors: [
+                        { code: "client.aborted.request", msg: "client aborted the request" },
+                      ],
+                    });
+
+                  // The client may have aborted while transformRequest or beforeStreamingHandler
+                  // was awaited. Fail now, so expressWrapper's catch rolls back the transaction,
+                  // instead of starting a handler that waits for input that never comes.
+                  if (sriRequest.inStream.destroyed) {
+                    throw clientAbortedError();
+                  }
+
+                  let keepAliveTimer: ReturnType<typeof setInterval> | null = null;
                   let stream;
                   const streamEndEmitter = new EventEmitter();
                   const streamDonePromise = pEvent(streamEndEmitter, "done");
@@ -1558,12 +1582,24 @@ async function configure(app: Application, sriConfig: TSriConfig): Promise<TSriS
                   // Wait till busboy handler are in place (can be done in
                   // beforeStreamingHandler or streamingHandler) before piping request
                   // to busBoy (otherwise events might get lost).
-                  if (cr.busBoy && sriRequest.busBoy) {
-                    sriRequest.inStream.pipe(sriRequest.busBoy);
-                  }
+                  // pipeline (unlike pipe) destroys busboy when inStream fails, so the
+                  // parser does not wait forever after an aborted upload
+                  const busBoyPipelinePromise =
+                    cr.busBoy && sriRequest.busBoy
+                      ? stream_promises.pipeline(sriRequest.inStream, sriRequest.busBoy)
+                      : Promise.resolve();
+                  // may reject before Promise.all below is reached: mark handled now,
+                  // the rejection is still reported by awaiting it in Promise.all
+                  busBoyPipelinePromise.catch(() => {});
 
                   try {
-                    await streamingHandlerPromise;
+                    await Promise.all([streamingHandlerPromise, busBoyPipelinePromise]);
+                  } catch (err) {
+                    // the handler or busboy failed because the input was aborted
+                    if (sriRequest.inStream.destroyed && !sriRequest.inStream.readableEnded) {
+                      throw clientAbortedError();
+                    }
+                    throw err;
                   } finally {
                     if (keepAliveTimer !== null) {
                       clearInterval(keepAliveTimer);
