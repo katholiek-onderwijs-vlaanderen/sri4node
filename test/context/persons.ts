@@ -6,7 +6,7 @@ import * as streamEqual from "stream-equal";
 
 import { TSriRequest } from "../../sri4node";
 
-import { TResourceDefinition } from "../../js/typeDefinitions";
+import { SriError, TResourceDefinition } from "../../js/typeDefinitions";
 import * as Sri4Node from "../../index";
 
 module.exports = function (sri4node: typeof Sri4Node) {
@@ -465,6 +465,31 @@ module.exports = function (sri4node: typeof Sri4Node) {
           status: 200,
           body: { result: lateDbWorkResults.get(sriRequest.params.testId) ?? null },
         }),
+      },
+      {
+        routePostfix: "/:key/upStreamRejectFile",
+        httpMethods: ["POST"],
+        readOnly: true,
+        busBoy: true,
+        binaryStream: true, // headers not sent yet, so the real error status reaches the client
+        streamingHandler: async (_tx, sriRequest: TSriRequest, _stream) => {
+          sriRequest.busBoy?.on("file", (_fieldname, file) => {
+            file.on("error", () => {});
+            file.resume();
+            // application error while the input has NOT ended yet: pipeline() will also
+            // destroy inStream with this error, which must not be mistaken for a client abort
+            sriRequest.busBoy?.destroy(
+              new SriError({
+                status: 413,
+                errors: [{ code: "file.rejected", msg: "file rejected for testing" }],
+              }) as unknown as Error,
+            );
+          });
+          await pEvent(sriRequest.busBoy!, "close");
+          if (sriRequest.busBoy?.errored) {
+            throw sriRequest.busBoy.errored;
+          }
+        },
       },
     ],
     schema: {

@@ -1056,6 +1056,7 @@ function generateSriRequest(expressRequest = void 0, expressResponse = void 0, b
       });
       expressRequest.on("close", () => {
         if (!expressRequest.complete && !inStream.destroyed) {
+          generatedSriRequest.reqCancelled = true;
           inStream.destroy(new Error("client aborted the request"));
         }
       });
@@ -5521,7 +5522,7 @@ async function configure(app, sriConfig) {
                       { code: "client.aborted.request", msg: "client aborted the request" }
                     ]
                   });
-                  const inStreamAborted = () => sriRequest.inStream.destroyed && !sriRequest.inStream.readableEnded && (sriRequest.inStream.errored != null || sriRequest.reqCancelled === true);
+                  const inStreamAborted = () => sriRequest.reqCancelled === true;
                   if (inStreamAborted()) {
                     throw clientAbortedError();
                   }

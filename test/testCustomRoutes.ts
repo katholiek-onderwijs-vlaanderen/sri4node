@@ -330,6 +330,41 @@ module.exports = function (httpClient) {
       );
     }).timeout(10000);
 
+    it("streaming file upload: an application/parser error before the input ended should not be reported as a client abort (499)", async () => {
+      const boundary = "----sri4nodeTestBoundary";
+      const status = await new Promise<number>((resolve, reject) => {
+        const req = http.request(
+          {
+            host: "localhost",
+            port: 5000,
+            method: "POST",
+            path: "/persons/ab0fb783-0d36-4511-8ca5-9e29390eea4a/upStreamRejectFile",
+            headers: {
+              "content-type": `multipart/form-data; boundary=${boundary}`,
+              "transfer-encoding": "chunked",
+            },
+          },
+          (res) => {
+            res.resume();
+            resolve(res.statusCode ?? 0);
+            req.destroy(); // we got the answer, stop sending
+          },
+        );
+        req.on("error", () => {}); // server may close the socket while we are still sending
+        setTimeout(() => reject(new Error("no response received")), 5000);
+        // the client does NOT abort and does NOT end the body: input stays unfinished
+        req.write(
+          `--${boundary}\r\n` +
+            'Content-Disposition: form-data; name="image"; filename="test.jpg"\r\n' +
+            "Content-Type: image/jpeg\r\n\r\n" +
+            "partial content without closing boundary",
+        );
+      });
+
+      assert.notEqual(status, 499, "application error was replaced by a false client abort");
+      assert.equal(status, 413);
+    }).timeout(10000);
+
     it("streaming custom route: error handling of error in streamingHandler", async () => {
       const bufArr: any[] = [];
       let catchedErr = null;

@@ -1525,12 +1525,12 @@ async function configure(app: Application, sriConfig: TSriConfig): Promise<TSriS
                       ],
                     });
 
-                  // destroyed alone is not enough: a PassThrough is also auto-destroyed after
-                  // it ended successfully (e.g. when a hook consumed the whole body)
-                  const inStreamAborted = () =>
-                    sriRequest.inStream.destroyed &&
-                    !sriRequest.inStream.readableEnded &&
-                    (sriRequest.inStream.errored != null || sriRequest.reqCancelled === true);
+                  // Only a real client disconnect (reqCancelled, set on the HTTP abort / resp 'close')
+                  // is turned into a 499. inStream.destroyed/errored is NOT enough:
+                  // - pipeline() also destroys inStream when busboy or the handler fails
+                  //   (those errors must be preserved)
+                  // - a PassThrough is auto-destroyed after it ended successfully
+                  const inStreamAborted = () => sriRequest.reqCancelled === true;
 
                   // The client may have aborted while transformRequest or beforeStreamingHandler
                   // was awaited. Fail now, so expressWrapper's catch rolls back the transaction,

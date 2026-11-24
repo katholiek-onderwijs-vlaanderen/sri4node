@@ -1766,6 +1766,9 @@ function generateSriRequest(
       // consumers get an 'error' instead of waiting forever for 'end'
       expressRequest.on("close", () => {
         if (!expressRequest.complete && !inStream.destroyed) {
+          // mark the request as cancelled before failing inStream, so sri4node can tell a real
+          // client abort apart from a parser/application error that also destroys inStream
+          generatedSriRequest.reqCancelled = true;
           inStream.destroy(new Error("client aborted the request"));
         }
       });
