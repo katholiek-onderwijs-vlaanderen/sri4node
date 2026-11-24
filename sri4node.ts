@@ -1525,10 +1525,17 @@ async function configure(app: Application, sriConfig: TSriConfig): Promise<TSriS
                       ],
                     });
 
+                  // destroyed alone is not enough: a PassThrough is also auto-destroyed after
+                  // it ended successfully (e.g. when a hook consumed the whole body)
+                  const inStreamAborted = () =>
+                    sriRequest.inStream.destroyed &&
+                    !sriRequest.inStream.readableEnded &&
+                    (sriRequest.inStream.errored != null || sriRequest.reqCancelled === true);
+
                   // The client may have aborted while transformRequest or beforeStreamingHandler
                   // was awaited. Fail now, so expressWrapper's catch rolls back the transaction,
                   // instead of starting a handler that waits for input that never comes.
-                  if (sriRequest.inStream.destroyed) {
+                  if (inStreamAborted()) {
                     throw clientAbortedError();
                   }
 
@@ -1596,7 +1603,7 @@ async function configure(app: Application, sriConfig: TSriConfig): Promise<TSriS
                     await Promise.all([streamingHandlerPromise, busBoyPipelinePromise]);
                   } catch (err) {
                     // the handler or busboy failed because the input was aborted
-                    if (sriRequest.inStream.destroyed && !sriRequest.inStream.readableEnded) {
+                    if (inStreamAborted()) {
                       throw clientAbortedError();
                     }
                     throw err;

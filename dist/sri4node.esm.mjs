@@ -5517,8 +5517,11 @@ async function configure(app, sriConfig) {
                   }
                   const clientAbortedError = () => new SriError({
                     status: 499,
-                    errors: [{ code: "client.aborted.request", msg: "client aborted the request" }]
+                    errors: [
+                      { code: "client.aborted.request", msg: "client aborted the request" }
+                    ]
                   });
+                  const inStreamAborted = () => sriRequest.inStream.destroyed && !sriRequest.inStream.readableEnded && (sriRequest.inStream.errored != null || sriRequest.reqCancelled === true);
                   if (sriRequest.inStream.destroyed) {
                     throw clientAbortedError();
                   }
@@ -5560,7 +5563,7 @@ async function configure(app, sriConfig) {
                   try {
                     await Promise.all([streamingHandlerPromise, busBoyPipelinePromise]);
                   } catch (err) {
-                    if (sriRequest.inStream.destroyed && !sriRequest.inStream.readableEnded) {
+                    if (inStreamAborted()) {
                       throw clientAbortedError();
                     }
                     throw err;

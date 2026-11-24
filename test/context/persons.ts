@@ -405,6 +405,28 @@ module.exports = function (sri4node: typeof Sri4Node) {
           // do nothing
         },
       },
+      {
+        routePostfix: "/consume_body_in_before_streaming_handler",
+        httpMethods: ["POST"],
+        readOnly: true,
+        beforeStreamingHandler: async (_tx, sriRequest, _customMapping) => {
+          // consume the whole body: afterwards inStream is ended and auto-destroyed,
+          // which must NOT be treated as a client abort (499)
+          const chunks: Buffer[] = [];
+          for await (const chunk of sriRequest.inStream) {
+            chunks.push(Buffer.from(chunk));
+          }
+          sriRequest.userData.consumedBody = Buffer.concat(chunks).toString();
+          return { status: 200, headers: [] };
+        },
+        streamingHandler: async (_tx, sriRequest: TSriRequest, stream) => {
+          stream.push({
+            inStreamDestroyed: sriRequest.inStream.destroyed,
+            consumedBody: sriRequest.userData.consumedBody,
+          });
+          stream.push(null);
+        },
+      },
     ],
     schema: {
       $schema: "http://json-schema.org/schema#",

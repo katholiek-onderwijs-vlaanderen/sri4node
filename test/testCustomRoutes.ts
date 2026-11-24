@@ -254,6 +254,44 @@ module.exports = function (httpClient) {
       );
     });
 
+    it("streaming custom route: a body fully consumed in beforeStreamingHandler should not be treated as an aborted request", async () => {
+      // text/plain: bodyParser.json skips it, so the body really arrives via sriRequest.inStream
+      const payload = "some plain text body ".repeat(100);
+      const { status, body } = await new Promise<{ status: number; body: string }>(
+        (resolve, reject) => {
+          const req = http.request(
+            {
+              host: "localhost",
+              port: 5000,
+              method: "POST",
+              path: "/persons/consume_body_in_before_streaming_handler",
+              headers: {
+                "content-type": "text/plain",
+                authorization: `Basic ${Buffer.from("kevin@email.be:pwd").toString("base64")}`,
+              },
+            },
+            (res) => {
+              let data = "";
+              res.setEncoding("utf8");
+              res.on("data", (c) => (data += c));
+              res.on("end", () => resolve({ status: res.statusCode ?? 0, body: data }));
+              res.on("error", reject);
+            },
+          );
+          req.on("error", reject);
+          req.end(payload);
+        },
+      );
+
+      // a false positive of the abort check would give 499 and skip the streamingHandler
+      assert.equal(status, 200, `unexpected status ${status}: ${body}`);
+      const parsed = JSON.parse(body);
+      assert.equal(parsed.length, 1);
+      // make sure the test really covers the case: the stream ended AND was auto-destroyed
+      assert.equal(parsed[0].inStreamDestroyed, true);
+      assert.equal(parsed[0].consumedBody, payload);
+    });
+
     it("streaming custom route: error handling of error in streamingHandler", async () => {
       const bufArr: any[] = [];
       let catchedErr = null;
