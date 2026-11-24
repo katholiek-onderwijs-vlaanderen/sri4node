@@ -1600,13 +1600,25 @@ async function configure(app: Application, sriConfig: TSriConfig): Promise<TSriS
                   busBoyPipelinePromise.catch(() => {});
 
                   try {
-                    await Promise.all([streamingHandlerPromise, busBoyPipelinePromise]);
-                  } catch (err) {
-                    // the handler or busboy failed because the input was aborted
+                    // Wait for BOTH to settle: if the pipeline fails while the handler is still
+                    // working on the transaction, the transaction must not be rolled back / released
+                    // by expressWrapper before the handler has stopped using it.
+                    // Busboy is destroyed by the pipeline, so a well-behaved handler (awaiting
+                    // busboy 'close' / rejecting on 'error') settles shortly afterwards.
+                    const [handlerResult, pipelineResult] = await Promise.allSettled([
+                      streamingHandlerPromise,
+                      busBoyPipelinePromise,
+                    ]);
                     if (inStreamAborted()) {
                       throw clientAbortedError();
                     }
-                    throw err;
+                    // the handler error is the most informative one, report it first
+                    if (handlerResult.status === "rejected") {
+                      throw handlerResult.reason;
+                    }
+                    if (pipelineResult.status === "rejected") {
+                      throw pipelineResult.reason;
+                    }
                   } finally {
                     if (keepAliveTimer !== null) {
                       clearInterval(keepAliveTimer);

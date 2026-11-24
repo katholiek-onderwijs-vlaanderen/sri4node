@@ -292,6 +292,44 @@ module.exports = function (httpClient) {
       assert.equal(parsed[0].consumedBody, payload);
     });
 
+    it("streaming file upload interrupted by the client: transaction stays usable until the handler settled", async () => {
+      const testId = `t${Date.now()}`;
+      const boundary = "----sri4nodeTestBoundary";
+      const req = http.request({
+        host: "localhost",
+        port: 5000,
+        method: "POST",
+        path: `/persons/ab0fb783-0d36-4511-8ca5-9e29390eea4a/upStreamSlowHandler?testId=${testId}`,
+        headers: {
+          "content-type": `multipart/form-data; boundary=${boundary}`,
+          "transfer-encoding": "chunked",
+        },
+      });
+      req.on("error", () => {}); // the abort is intended
+      req.write(
+        `--${boundary}\r\n` +
+          'Content-Disposition: form-data; name="image"; filename="test.jpg"\r\n' +
+          "Content-Type: image/jpeg\r\n\r\n" +
+          "partial content without closing boundary",
+      );
+      await sleep(300);
+      req.destroy(); // client abort mid-upload
+
+      // handler waits 300ms after the abort before doing its db work
+      await sleep(1000);
+
+      const response = await httpClient.get({
+        path: `/persons/late_db_work_result/${testId}`,
+        auth: "kevin",
+      });
+      assert.equal(response.status, 200);
+      assert.equal(
+        response.body.result,
+        "ok",
+        "transaction was released before the streaming handler settled",
+      );
+    }).timeout(10000);
+
     it("streaming custom route: error handling of error in streamingHandler", async () => {
       const bufArr: any[] = [];
       let catchedErr = null;

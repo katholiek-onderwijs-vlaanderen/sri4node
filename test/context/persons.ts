@@ -146,6 +146,9 @@ module.exports = function (sri4node: typeof Sri4Node) {
     }
   }
 
+  // outcome of the db work done by the handler AFTER busboy failed, per testId
+  const lateDbWorkResults = new Map<string, string>();
+
   const r: TResourceDefinition = {
     type: "/persons",
     metaType: "SRI4NODE_PERSON",
@@ -426,6 +429,42 @@ module.exports = function (sri4node: typeof Sri4Node) {
           });
           stream.push(null);
         },
+      },
+      {
+        routePostfix: "/:key/upStreamSlowHandler",
+        httpMethods: ["POST"],
+        readOnly: false,
+        busBoy: true,
+        streamingHandler: async (tx, sriRequest: TSriRequest, _stream) => {
+          const testId = String(sriRequest.query?.testId ?? "unknown");
+          sriRequest.busBoy?.on("file", (_fieldname, file) => {
+            file.on("error", () => {}); // aborted upload destroys the file stream
+            file.resume();
+          });
+          try {
+            await pEvent(sriRequest.busBoy!, "close");
+          } catch (err) {
+            // keep using the transaction for a while after busboy failed: sri4node must
+            // not roll back / release it before this handler has settled
+            await sleep(300);
+            try {
+              await tx.one("SELECT 1 AS x");
+              lateDbWorkResults.set(testId, "ok");
+            } catch (dbErr) {
+              lateDbWorkResults.set(testId, `failed: ${(dbErr as Error).message}`);
+            }
+            throw err;
+          }
+        },
+      },
+      {
+        routePostfix: "/late_db_work_result/:testId",
+        httpMethods: ["GET"],
+        readOnly: true,
+        handler: async (_tx, sriRequest: TSriRequest) => ({
+          status: 200,
+          body: { result: lateDbWorkResults.get(sriRequest.params.testId) ?? null },
+        }),
       },
     ],
     schema: {

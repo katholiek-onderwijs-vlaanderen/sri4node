@@ -5522,7 +5522,7 @@ async function configure(app, sriConfig) {
                     ]
                   });
                   const inStreamAborted = () => sriRequest.inStream.destroyed && !sriRequest.inStream.readableEnded && (sriRequest.inStream.errored != null || sriRequest.reqCancelled === true);
-                  if (sriRequest.inStream.destroyed) {
+                  if (inStreamAborted()) {
                     throw clientAbortedError();
                   }
                   let keepAliveTimer = null;
@@ -5561,12 +5561,19 @@ async function configure(app, sriConfig) {
                   busBoyPipelinePromise.catch(() => {
                   });
                   try {
-                    await Promise.all([streamingHandlerPromise, busBoyPipelinePromise]);
-                  } catch (err) {
+                    const [handlerResult, pipelineResult] = await Promise.allSettled([
+                      streamingHandlerPromise,
+                      busBoyPipelinePromise
+                    ]);
                     if (inStreamAborted()) {
                       throw clientAbortedError();
                     }
-                    throw err;
+                    if (handlerResult.status === "rejected") {
+                      throw handlerResult.reason;
+                    }
+                    if (pipelineResult.status === "rejected") {
+                      throw pipelineResult.reason;
+                    }
                   } finally {
                     if (keepAliveTimer !== null) {
                       clearInterval(keepAliveTimer);
