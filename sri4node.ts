@@ -56,6 +56,8 @@ import {
   createReadableStream,
   findPropertyInJsonSchema,
   errorToLogObject,
+  clientAbortedSriError,
+  normalizeClientAbortError,
 } from "./js/common";
 import * as batch from "./js/batch";
 import { prepareSQL } from "./js/queryObject";
@@ -522,12 +524,16 @@ const expressWrapper = (
         return;
       }
 
-      await applyHooks(
-        "transform request",
-        sriConfig.transformRequest || [],
-        (f) => f(req, sriRequest, t),
-        sriRequest,
-      );
+      try {
+        await applyHooks(
+          "transform request",
+          sriConfig.transformRequest,
+          (func) => func(req, sriRequest, t),
+          sriRequest,
+        );
+      } catch (err) {
+        throw normalizeClientAbortError(err, sriRequest);
+      }
 
       setServerTimingHdr(sriRequest, "batch-routing", batchRoutingDuration);
 
@@ -625,7 +631,8 @@ const expressWrapper = (
           handleRequestDebugLog(result.status);
         });
       }
-    } catch (err) {
+    } catch (errIn) {
+      const err = normalizeClientAbortError(errIn, sriRequest);
       await applyHooks(
         "errorHandler",
         sriConfig.errorHandler || [],
@@ -1502,10 +1509,13 @@ async function configure(app: Application, sriConfig: TSriConfig): Promise<TSriS
                           sriRequest.setStatus(status);
                         }
                       }
-                    } catch (err) {
+                    } catch (errIn) {
+                      // a client abort while the hook consumed inStream arrives here as a plain
+                      // Error: turn it into a 499 before the generic conversion to 500
+                      const err = normalizeClientAbortError(errIn, sriRequest);
                       if (
                         err instanceof SriError ||
-                        err?.__proto__?.constructor?.name === "SriError"
+                        (err as any)?.__proto__?.constructor?.name === "SriError"
                       ) {
                         throw err;
                       } else {
@@ -1513,17 +1523,6 @@ async function configure(app: Application, sriConfig: TSriConfig): Promise<TSriS
                       }
                     }
                   }
-
-                  // A client abort is not a server error: report it as SriError 499
-                  // (nginx convention 'client closed request'), so it is not logged as
-                  // an unexpected error / 500.
-                  const clientAbortedError = () =>
-                    new SriError({
-                      status: 499,
-                      errors: [
-                        { code: "client.aborted.request", msg: "client aborted the request" },
-                      ],
-                    });
 
                   // Only a real client disconnect (reqCancelled, set on the HTTP abort / resp 'close')
                   // is turned into a 499. inStream.destroyed/errored is NOT enough:
@@ -1536,7 +1535,7 @@ async function configure(app: Application, sriConfig: TSriConfig): Promise<TSriS
                   // was awaited. Fail now, so expressWrapper's catch rolls back the transaction,
                   // instead of starting a handler that waits for input that never comes.
                   if (inStreamAborted()) {
-                    throw clientAbortedError();
+                    throw clientAbortedSriError();
                   }
 
                   let keepAliveTimer: ReturnType<typeof setInterval> | null = null;
@@ -1622,7 +1621,7 @@ async function configure(app: Application, sriConfig: TSriConfig): Promise<TSriS
                       busBoyPipelinePromise,
                     ]);
                     if (inStreamAborted()) {
-                      throw clientAbortedError();
+                      throw clientAbortedSriError();
                     }
                     // the handler error is the most informative one, report it first
                     if (handlerResult.status === "rejected") {

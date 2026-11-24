@@ -407,6 +407,52 @@ module.exports = function (httpClient) {
       }
     }).timeout(30000);
 
+    /**
+     * Send part of a text body to `path`, abort it while a hook is consuming it,
+     * and return the server error log lines that were written meanwhile.
+     */
+    const abortWhileBodyIsConsumed = async (path: string): Promise<string[]> => {
+      const logged: string[] = [];
+      const origError = console.error;
+      console.error = (...args: unknown[]) => {
+        logged.push(args.map((a) => (typeof a === "string" ? a : JSON.stringify(a))).join(" "));
+        origError(...args);
+      };
+      try {
+        const req = http.request({
+          host: "localhost",
+          port: 5000,
+          method: "POST",
+          path,
+          headers: { "content-type": "text/plain", "transfer-encoding": "chunked" },
+        });
+        req.on("error", () => {}); // the abort is intended
+        req.write("partial body, never finished");
+        await sleep(300); // let the hook start reading
+        req.destroy();
+        await sleep(500); // let the server handle the abort
+      } finally {
+        console.error = origError;
+      }
+      return logged.filter((l) => /Unexpected error|internal\.server\.error|"status":500/.test(l));
+    };
+
+    it("client abort while a hook consumes the body should not be handled as a server error", async () => {
+      const serverErrors = await abortWhileBodyIsConsumed("/persons/consume_body_aborted");
+      assert.deepEqual(serverErrors, [], "client abort was handled as a server error");
+    }).timeout(10000);
+
+    it("client abort while transformRequest consumes the body should not be handled as a server error", async () => {
+      const serverErrors = await abortWhileBodyIsConsumed(
+        "/persons/consume_body_aborted_transform",
+      );
+      assert.deepEqual(
+        serverErrors,
+        [],
+        "client abort in transformRequest was handled as a server error",
+      );
+    }).timeout(10000);
+
     it("streaming custom route: error handling of error in streamingHandler", async () => {
       const bufArr: any[] = [];
       let catchedErr = null;

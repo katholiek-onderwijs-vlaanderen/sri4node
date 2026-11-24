@@ -126,7 +126,18 @@ function config(
       },
     ],
 
-    transformRequest: [utils.lookForBasicAuthUser],
+    transformRequest: [
+      utils.lookForBasicAuthUser,
+      async (req, sriRequest, _tx) => {
+        // test hook: consume the streaming body, so a client abort surfaces in
+        // transformRequest (as a plain Error) before the streaming route is reached
+        if (req.path === "/persons/consume_body_aborted_transform" && sriRequest.inStream) {
+          for await (const _chunk of sriRequest.inStream) {
+            // discard
+          }
+        }
+      },
+    ],
     transformInternalRequest: [utils.copyUserInfo],
 
     afterRequest: [

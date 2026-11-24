@@ -48,6 +48,31 @@ let pgp: pgPromise.IMain; // will be initialized at pgConnect
 
 const logBuffer: { [k: string]: string[] } = {};
 
+const CLIENT_ABORTED_MSG = "client aborted the request";
+
+/**
+ * A client abort is not a server error: 499 (nginx convention 'client closed request').
+ */
+function clientAbortedSriError() {
+  return new SriError({
+    status: 499,
+    errors: [{ code: "client.aborted.request", msg: CLIENT_ABORTED_MSG }],
+  });
+}
+
+/**
+ * Converts an error caused by a real client abort into an SriError 499.
+ * Any other error (parser, application, supplied SriError) is returned unchanged.
+ * Only reqCancelled (set on the actual HTTP abort) decides, not the error itself:
+ * pipeline() can also destroy inStream with unrelated errors.
+ */
+function normalizeClientAbortError(err: any, sriRequest: TSriRequest | undefined): any {
+  if (sriRequest?.reqCancelled === true && !(err instanceof SriError && err.status !== 500)) {
+    return clientAbortedSriError();
+  }
+  return err;
+}
+
 /**
  * Base class for every error that is being thrown throughout the lifetime of an sri request
  */
@@ -1769,7 +1794,7 @@ function generateSriRequest(
           // mark the request as cancelled before failing inStream, so sri4node can tell a real
           // client abort apart from a parser/application error that also destroys inStream
           generatedSriRequest.reqCancelled = true;
-          inStream.destroy(new Error("client aborted the request"));
+          inStream.destroy(new Error(CLIENT_ABORTED_MSG));
         }
       });
       generatedSriRequest.outStream = outStream.pipe(expressResponse);
@@ -1914,4 +1939,6 @@ export {
   generateSriRequest,
   checkSriConfigWithDb,
   findPropertyInJsonSchema,
+  clientAbortedSriError,
+  normalizeClientAbortError,
 };

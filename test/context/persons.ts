@@ -510,6 +510,30 @@ module.exports = function (sri4node: typeof Sri4Node) {
           });
         },
       },
+      {
+        routePostfix: "/consume_body_aborted",
+        httpMethods: ["POST"],
+        readOnly: true,
+        beforeStreamingHandler: async (_tx, sriRequest: TSriRequest, _customMapping) => {
+          // consumes the body: a client abort surfaces here first, as a plain Error
+          for await (const _chunk of sriRequest.inStream) {
+            // discard
+          }
+          return { status: 200, headers: [] };
+        },
+        streamingHandler: async (_tx, _sriRequest: TSriRequest, stream) => {
+          stream.push(null);
+        },
+      },
+      {
+        routePostfix: "/consume_body_aborted_transform",
+        httpMethods: ["POST"],
+        readOnly: true,
+        // the body is consumed in transformRequest (see test/context.ts)
+        streamingHandler: async (_tx, _sriRequest: TSriRequest, stream) => {
+          stream.push(null);
+        },
+      },
     ],
     schema: {
       $schema: "http://json-schema.org/schema#",

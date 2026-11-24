@@ -162,7 +162,11 @@ describe("Sri4node SERVER TESTS", function () {
 
     console.log("Stopping the server.");
     if (testContext.server) {
-      await testContext.server.close();
+      const server = testContext.server;
+      await new Promise<void>((resolve) => {
+        server.close(() => resolve());
+        server.closeAllConnections(); // Node >= 18.2: also close idle keep-alive sockets
+      });
     }
     await Promise.race([
       testContext.sriServerInstance?.close(),

@@ -205,6 +205,19 @@ function initializeConsoleProxy() {
 // js/common.ts
 var pgp;
 var logBuffer = {};
+var CLIENT_ABORTED_MSG = "client aborted the request";
+function clientAbortedSriError() {
+  return new SriError({
+    status: 499,
+    errors: [{ code: "client.aborted.request", msg: CLIENT_ABORTED_MSG }]
+  });
+}
+function normalizeClientAbortError(err, sriRequest) {
+  if (sriRequest?.reqCancelled === true && !(err instanceof SriError && err.status !== 500)) {
+    return clientAbortedSriError();
+  }
+  return err;
+}
 function hrtimeToMilliseconds([seconds, nanoseconds]) {
   return seconds * 1e3 + nanoseconds / 1e6;
 }
@@ -1057,7 +1070,7 @@ function generateSriRequest(expressRequest = void 0, expressResponse = void 0, b
       expressRequest.on("close", () => {
         if (!expressRequest.complete && !inStream.destroyed) {
           generatedSriRequest.reqCancelled = true;
-          inStream.destroy(new Error("client aborted the request"));
+          inStream.destroy(new Error(CLIENT_ABORTED_MSG));
         }
       });
       generatedSriRequest.outStream = outStream.pipe(expressResponse);
@@ -1167,7 +1180,8 @@ async function applyHooks(type, functions, applyFun, sriRequest) {
         },
         { concurrency: 1 }
       );
-    } catch (err) {
+    } catch (errIn) {
+      const err = normalizeClientAbortError(errIn, sriRequest);
       if (err instanceof SriError || err?.__proto__?.constructor?.name === "SriError") {
         throw err;
       } else {
@@ -4736,12 +4750,16 @@ var expressWrapper = (func, sriConfig, mapping, isStreamingRequest, isBatchReque
       t = null;
       return;
     }
-    await applyHooks(
-      "transform request",
-      sriConfig.transformRequest || [],
-      (f) => f(req, sriRequest, t),
-      sriRequest
-    );
+    try {
+      await applyHooks(
+        "transform request",
+        sriConfig.transformRequest,
+        (func2) => func2(req, sriRequest, t),
+        sriRequest
+      );
+    } catch (err) {
+      throw normalizeClientAbortError(err, sriRequest);
+    }
     setServerTimingHdr(sriRequest, "batch-routing", batchRoutingDuration);
     const result = await handleRequest(sriRequest, func, mapping);
     const terminateDb = async (error1, readOnly1) => {
@@ -4818,7 +4836,8 @@ var expressWrapper = (func, sriConfig, mapping, isStreamingRequest, isBatchReque
         handleRequestDebugLog(result.status);
       });
     }
-  } catch (err) {
+  } catch (errIn) {
+    const err = normalizeClientAbortError(errIn, sriRequest);
     await applyHooks(
       "errorHandler",
       sriConfig.errorHandler || [],
@@ -5508,7 +5527,8 @@ async function configure(app, sriConfig) {
                           sriRequest.setStatus(status);
                         }
                       }
-                    } catch (err) {
+                    } catch (errIn) {
+                      const err = normalizeClientAbortError(errIn, sriRequest);
                       if (err instanceof SriError || err?.__proto__?.constructor?.name === "SriError") {
                         throw err;
                       } else {
@@ -5516,15 +5536,9 @@ async function configure(app, sriConfig) {
                       }
                     }
                   }
-                  const clientAbortedError = () => new SriError({
-                    status: 499,
-                    errors: [
-                      { code: "client.aborted.request", msg: "client aborted the request" }
-                    ]
-                  });
                   const inStreamAborted = () => sriRequest.reqCancelled === true;
                   if (inStreamAborted()) {
-                    throw clientAbortedError();
+                    throw clientAbortedSriError();
                   }
                   let keepAliveTimer = null;
                   let stream2;
@@ -5564,7 +5578,9 @@ async function configure(app, sriConfig) {
                   streamingHandlerPromise.catch((handlerErr) => {
                     const bb = sriRequest.busBoy;
                     if (cr.busBoy && bb && !bb.destroyed) {
-                      bb.destroy(handlerErr instanceof Error ? handlerErr : new Error(String(handlerErr)));
+                      bb.destroy(
+                        handlerErr instanceof Error ? handlerErr : new Error(String(handlerErr))
+                      );
                     }
                   });
                   try {
@@ -5573,7 +5589,7 @@ async function configure(app, sriConfig) {
                       busBoyPipelinePromise
                     ]);
                     if (inStreamAborted()) {
-                      throw clientAbortedError();
+                      throw clientAbortedSriError();
                     }
                     if (handlerResult.status === "rejected") {
                       throw handlerResult.reason;
