@@ -365,6 +365,48 @@ module.exports = function (httpClient) {
       assert.equal(status, 413);
     }).timeout(10000);
 
+    it("streaming file upload: handler rejecting during an unfinished upload should report its error and not hang", async () => {
+      const boundary = "----sri4nodeTestBoundary";
+      const sendUnfinishedUpload = () =>
+        new Promise<number>((resolve, reject) => {
+          const req = http.request(
+            {
+              host: "localhost",
+              port: 5000,
+              method: "POST",
+              path: "/persons/ab0fb783-0d36-4511-8ca5-9e29390eea4a/upStreamHandlerThrows",
+              headers: {
+                "content-type": `multipart/form-data; boundary=${boundary}`,
+                "transfer-encoding": "chunked",
+              },
+            },
+            (res) => {
+              res.resume();
+              resolve(res.statusCode ?? 0);
+              req.destroy();
+            },
+          );
+          req.on("error", () => {}); // server may close the socket while we are still sending
+          setTimeout(() => {
+            req.destroy();
+            reject(new Error("no response: parser kept waiting after the handler rejected"));
+          }, 3000);
+          // body is NOT ended and NOT aborted: the upload stays unfinished
+          req.write(
+            `--${boundary}\r\n` +
+              'Content-Disposition: form-data; name="image"; filename="test.jpg"\r\n' +
+              "Content-Type: image/jpeg\r\n\r\n" +
+              "partial content without closing boundary",
+          );
+        });
+
+      // more than the pool size: a held transaction per request would exhaust the pool
+      for (let i = 0; i < 20; i++) {
+        const status = await sendUnfinishedUpload();
+        assert.equal(status, 422, "the original handler error should be reported");
+      }
+    }).timeout(30000);
+
     it("streaming custom route: error handling of error in streamingHandler", async () => {
       const bufArr: any[] = [];
       let catchedErr = null;

@@ -1599,6 +1599,18 @@ async function configure(app: Application, sriConfig: TSriConfig): Promise<TSriS
                   // the rejection is still reported by awaiting it in Promise.all
                   busBoyPipelinePromise.catch(() => {});
 
+                  // If the handler rejects while the upload is still unfinished, cancel the parser:
+                  // otherwise the pipeline keeps waiting for input, which blocks error reporting
+                  // and keeps the transaction open. The handler error stays the reported error.
+                  streamingHandlerPromise.catch((handlerErr) => {
+                    const bb = sriRequest.busBoy;
+                    if (cr.busBoy && bb && !bb.destroyed) {
+                      bb.destroy(
+                        handlerErr instanceof Error ? handlerErr : new Error(String(handlerErr)),
+                      );
+                    }
+                  });
+
                   try {
                     // Wait for BOTH to settle: if the pipeline fails while the handler is still
                     // working on the transaction, the transaction must not be rolled back / released

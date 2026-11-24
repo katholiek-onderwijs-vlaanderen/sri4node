@@ -491,6 +491,25 @@ module.exports = function (sri4node: typeof Sri4Node) {
           }
         },
       },
+      {
+        routePostfix: "/:key/upStreamHandlerThrows",
+        httpMethods: ["POST"],
+        readOnly: false,
+        busBoy: true,
+        binaryStream: true, // headers not sent yet, so the real status reaches the client
+        streamingHandler: async (_tx, sriRequest: TSriRequest, _stream) => {
+          sriRequest.busBoy?.on("file", (_fieldname, file) => {
+            file.on("error", () => {});
+            file.resume();
+          });
+          // wait until the first file arrives, then fail WITHOUT touching busboy
+          await pEvent(sriRequest.busBoy!, "file");
+          throw new SriError({
+            status: 422,
+            errors: [{ code: "handler.failed", msg: "handler failed for testing" }],
+          });
+        },
+      },
     ],
     schema: {
       $schema: "http://json-schema.org/schema#",

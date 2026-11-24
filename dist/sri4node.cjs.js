@@ -5601,6 +5601,12 @@ async function configure(app, sriConfig) {
                   const busBoyPipelinePromise = cr.busBoy && sriRequest.busBoy ? stream_promises.pipeline(sriRequest.inStream, sriRequest.busBoy) : Promise.resolve();
                   busBoyPipelinePromise.catch(() => {
                   });
+                  streamingHandlerPromise.catch((handlerErr) => {
+                    const bb = sriRequest.busBoy;
+                    if (cr.busBoy && bb && !bb.destroyed) {
+                      bb.destroy(handlerErr instanceof Error ? handlerErr : new Error(String(handlerErr)));
+                    }
+                  });
                   try {
                     const [handlerResult, pipelineResult] = await Promise.allSettled([
                       streamingHandlerPromise,
