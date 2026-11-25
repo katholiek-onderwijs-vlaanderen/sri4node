@@ -253,7 +253,8 @@ function clientAbortedSriError() {
   });
 }
 function normalizeClientAbortError(err, sriRequest) {
-  if (sriRequest?.reqCancelled === true && !(err instanceof SriError && err.status !== 500)) {
+  const isSriError = err instanceof SriError || err?.__proto__?.constructor?.name === "SriError";
+  if (sriRequest?.reqCancelled === true && !(isSriError && err.status !== 500)) {
     return clientAbortedSriError();
   }
   return err;

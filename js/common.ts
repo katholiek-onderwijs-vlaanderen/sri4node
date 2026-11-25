@@ -67,12 +67,13 @@ function clientAbortedSriError() {
  * pipeline() can also destroy inStream with unrelated errors.
  */
 function normalizeClientAbortError(err: any, sriRequest: TSriRequest | undefined): any {
-  if (sriRequest?.reqCancelled === true && !(err instanceof SriError && err.status !== 500)) {
+  const isSriError = err instanceof SriError || err?.__proto__?.constructor?.name === "SriError";
+
+  if (sriRequest?.reqCancelled === true && !(isSriError && err.status !== 500)) {
     return clientAbortedSriError();
   }
   return err;
 }
-
 /**
  * Base class for every error that is being thrown throughout the lifetime of an sri request
  */
