@@ -472,13 +472,16 @@ module.exports = function (httpClient) {
     it("streaming custom route: error handling of error in streamingHandler", async () => {
       const bufArr: any[] = [];
       let catchedErr = null;
+      let headers = null;
       try {
-        const { body } = await httpClient.post({
+        const result = await httpClient.post({
           path: "/persons/bad_request",
           body: {},
           auth: "kevin",
           streaming: true,
         });
+        const body = result.body;
+        headers = result.headers;
         for await (const data of body) {
           bufArr.push(data);
         }
@@ -490,12 +493,16 @@ module.exports = function (httpClient) {
 
       const partialBody = bufArr.toString();
       assert.equal(
-        partialBody.includes('"status": 400'),
+        partialBody.includes(
+          "Error in streaming request after headers were sent; destroying stream.",
+        ),
         true,
-        "expected status code 400 missing in partial body",
+        "expected generic error message in partial body",
       );
+      const reqId = headers !== null ? headers["vsko-req-id"] : undefined;
+      assert.equal(reqId !== undefined, true, "expected vsko-req-id to be set");
       assert.equal(
-        partialBody.includes('"code": "customroute.bad.request"'),
+        partialBody.includes(reqId),
         true,
         "expected error code missing in partial body",
       );

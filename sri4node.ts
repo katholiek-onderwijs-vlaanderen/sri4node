@@ -670,13 +670,20 @@ const expressWrapper = (
             error: errorToLogObject(err),
           });
           resp.write(
-            "\n\n\n____________________________ E R R O R (expressWrapper)____________________________________\n",
+            "\n\n\n____________________________ E R R O R (expressWrapper)____________________________________\n\n",
           );
           resp.write("Error in streaming request after headers were sent; destroying stream.\n");
           resp.write(`Check the server logs for more details (reqId ${getReqId()}).\n`);
           resp.write(
             "\n___________________________________________________________________________________________\n",
           );
+          // empty compression buffer so that the client actually receives the text
+          if (typeof (resp as any).flush === "function") {
+            (resp as any).flush();
+          }
+          // give the socket time to write, and break it so that the client sees
+          // that the response is incomplete (no proper chunked terminator)
+          setTimeout(() => resp.destroy(), 100);
         }
         resp.on("drain", async () => {
           await resp.destroy();
@@ -686,22 +693,6 @@ const expressWrapper = (
           await resp.destroy();
           error("[finish event] Stream is destroyed.");
         });
-        resp.write(
-          "\n\n\n____________________________ E R R O R (expressWrapper)____________________________________\n",
-        );
-        resp.write(err.toString());
-        resp.write(JSON.stringify(err, null, 2));
-        resp.write(
-          "\n___________________________________________________________________________________________\n",
-        );
-
-        // keep sending data until the buffer is full, which will trigger a drain event,
-        // at which point the stream will be destroyed instead of closing it gracefully
-        // (because we want tosignal to the user that something went wrong, even if a
-        // 200 OK header has already been sent)
-        while (resp.write("       ")) {
-          // do nothing besides writing some more
-        }
       } else if (err instanceof SriError || err?.__proto__?.constructor?.name === "SriError") {
         if (err.status > 0) {
           const reqId = getReqId();

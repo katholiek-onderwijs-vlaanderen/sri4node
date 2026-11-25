@@ -4910,7 +4910,7 @@ var expressWrapper = (func, sriConfig, mapping, isStreamingRequest, isBatchReque
           error: errorToLogObject(err)
         });
         resp.write(
-          "\n\n\n____________________________ E R R O R (expressWrapper)____________________________________\n"
+          "\n\n\n____________________________ E R R O R (expressWrapper)____________________________________\n\n"
         );
         resp.write("Error in streaming request after headers were sent; destroying stream.\n");
         resp.write(`Check the server logs for more details (reqId ${getReqId()}).
@@ -4918,6 +4918,10 @@ var expressWrapper = (func, sriConfig, mapping, isStreamingRequest, isBatchReque
         resp.write(
           "\n___________________________________________________________________________________________\n"
         );
+        if (typeof resp.flush === "function") {
+          resp.flush();
+        }
+        setTimeout(() => resp.destroy(), 100);
       }
       resp.on("drain", async () => {
         await resp.destroy();
@@ -4927,16 +4931,6 @@ var expressWrapper = (func, sriConfig, mapping, isStreamingRequest, isBatchReque
         await resp.destroy();
         error("[finish event] Stream is destroyed.");
       });
-      resp.write(
-        "\n\n\n____________________________ E R R O R (expressWrapper)____________________________________\n"
-      );
-      resp.write(err.toString());
-      resp.write(JSON.stringify(err, null, 2));
-      resp.write(
-        "\n___________________________________________________________________________________________\n"
-      );
-      while (resp.write("       ")) {
-      }
     } else if (err instanceof SriError || err?.__proto__?.constructor?.name === "SriError") {
       if (err.status > 0) {
         const reqId = getReqId();
