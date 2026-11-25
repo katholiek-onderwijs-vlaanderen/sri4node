@@ -4839,12 +4839,19 @@ var expressWrapper = (func, sriConfig, mapping, isStreamingRequest, isBatchReque
     }
   } catch (errIn) {
     const err = normalizeClientAbortError(errIn, sriRequest);
-    await applyHooks(
-      "errorHandler",
-      sriConfig.errorHandler || [],
-      (f) => f(sriRequest, err),
-      sriRequest
-    );
+    try {
+      await applyHooks(
+        "errorHandler",
+        sriConfig.errorHandler || [],
+        (f) => f(sriRequest, err),
+        sriRequest
+      );
+    } catch (hookErr) {
+      error({
+        msg: "errorHandler hook failed; continuing with the original error.",
+        error: errorToLogObject(hookErr)
+      });
+    }
     if (t != null) {
       if (readOnly === true) {
         debug("db", "++ Exception caught. Closing database task. ++");

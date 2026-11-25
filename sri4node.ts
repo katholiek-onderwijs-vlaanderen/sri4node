@@ -633,12 +633,21 @@ const expressWrapper = (
       }
     } catch (errIn) {
       const err = normalizeClientAbortError(errIn, sriRequest);
-      await applyHooks(
-        "errorHandler",
-        sriConfig.errorHandler || [],
-        (f) => f(sriRequest, err),
-        sriRequest,
-      );
+      // A failing errorHandler hook must never prevent the db cleanup and the response
+      // below: log it and continue with the original error.
+      try {
+        await applyHooks(
+          "errorHandler",
+          sriConfig.errorHandler || [],
+          (f) => f(sriRequest, err),
+          sriRequest,
+        );
+      } catch (hookErr) {
+        error({
+          msg: "errorHandler hook failed; continuing with the original error.",
+          error: errorToLogObject(hookErr),
+        });
+      }
 
       // TODO: what with streaming errors
       if (t != null) {

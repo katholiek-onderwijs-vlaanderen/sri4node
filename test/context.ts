@@ -149,9 +149,9 @@ function config(
     ],
 
     errorHandler: [
-      // ...existing errorHandler hooks...
       (sriRequest, err) => {
-        const testId = sriRequest.query?.testId;
+        // sriRequest is undefined when the error happened before it was created
+        const testId = sriRequest?.query?.testId;
         if (typeof testId === "string") {
           errorsSeenByHook.set(testId, {
             status: err?.status,
