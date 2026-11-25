@@ -1617,14 +1617,39 @@ async function configure(app: Application, sriConfig: TSriConfig): Promise<TSriS
                   // - handler resolved early: the remaining input is ignored, and the pipeline
                   //   error caused by this cancellation is NOT reported
                   let parserCancelledAfterHandlerSuccess = false;
+
+                  // The remaining request body is never read after a cancel, so the connection
+                  // cannot be reused safely: close it once the response is done. Otherwise Node
+                  // keeps the keep-alive socket waiting for the rest of the body (until
+                  // requestTimeout), and a client/proxy reusing it stalls.
+                  const markConnectionNotReusable = () => {
+                    const resp = sriRequest.outStream;
+                    if (!(resp instanceof ServerResponse)) {
+                      return;
+                    }
+                    if (!resp.headersSent) {
+                      // Node then closes the socket itself after the response
+                      resp.setHeader("Connection", "close");
+                    }
+                    // headers are often already sent (JSON streaming): close explicitly
+                    resp.once("finish", () => {
+                      const req = resp.req;
+                      if (req && !req.complete && !req.socket.destroyed) {
+                        req.socket.end(); // flushes the response, then closes
+                      }
+                    });
+                  };
+
                   const cancelUnfinishedParser = (reason: Error) => {
                     const bb = sriRequest.busBoy;
                     if (cr.busBoy && bb && !bb.destroyed && !pipelineSettled) {
                       bb.destroy(reason);
+                      markConnectionNotReusable();
                       return true;
                     }
                     return false;
                   };
+
                   streamingHandlerPromise.then(
                     () => {
                       parserCancelledAfterHandlerSuccess = cancelUnfinishedParser(

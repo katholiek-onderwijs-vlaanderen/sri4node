@@ -5590,10 +5590,26 @@ async function configure(app, sriConfig) {
                     pipelineSettled = true;
                   });
                   let parserCancelledAfterHandlerSuccess = false;
+                  const markConnectionNotReusable = () => {
+                    const resp = sriRequest.outStream;
+                    if (!(resp instanceof ServerResponse)) {
+                      return;
+                    }
+                    if (!resp.headersSent) {
+                      resp.setHeader("Connection", "close");
+                    }
+                    resp.once("finish", () => {
+                      const req = resp.req;
+                      if (req && !req.complete && !req.socket.destroyed) {
+                        req.socket.end();
+                      }
+                    });
+                  };
                   const cancelUnfinishedParser = (reason) => {
                     const bb = sriRequest.busBoy;
                     if (cr.busBoy && bb && !bb.destroyed && !pipelineSettled) {
                       bb.destroy(reason);
+                      markConnectionNotReusable();
                       return true;
                     }
                     return false;
