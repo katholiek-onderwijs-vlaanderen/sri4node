@@ -5614,16 +5614,32 @@ async function configure(app, sriConfig) {
                     global.sriInternalUtils
                   );
                   const busBoyPipelinePromise = cr.busBoy && sriRequest.busBoy ? stream_promises.pipeline(sriRequest.inStream, sriRequest.busBoy) : Promise.resolve();
+                  let pipelineSettled = false;
                   busBoyPipelinePromise.catch(() => {
+                  }).finally(() => {
+                    pipelineSettled = true;
                   });
-                  streamingHandlerPromise.catch((handlerErr) => {
+                  let parserCancelledAfterHandlerSuccess = false;
+                  const cancelUnfinishedParser = (reason) => {
                     const bb = sriRequest.busBoy;
-                    if (cr.busBoy && bb && !bb.destroyed) {
-                      bb.destroy(
+                    if (cr.busBoy && bb && !bb.destroyed && !pipelineSettled) {
+                      bb.destroy(reason);
+                      return true;
+                    }
+                    return false;
+                  };
+                  streamingHandlerPromise.then(
+                    () => {
+                      parserCancelledAfterHandlerSuccess = cancelUnfinishedParser(
+                        new Error("streamingHandler finished before the upload was complete")
+                      );
+                    },
+                    (handlerErr) => {
+                      cancelUnfinishedParser(
                         handlerErr instanceof Error ? handlerErr : new Error(String(handlerErr))
                       );
                     }
-                  });
+                  );
                   try {
                     const [handlerResult, pipelineResult] = await Promise.allSettled([
                       streamingHandlerPromise,
@@ -5635,7 +5651,7 @@ async function configure(app, sriConfig) {
                     if (handlerResult.status === "rejected") {
                       throw handlerResult.reason;
                     }
-                    if (pipelineResult.status === "rejected") {
+                    if (pipelineResult.status === "rejected" && !parserCancelledAfterHandlerSuccess) {
                       throw pipelineResult.reason;
                     }
                   } finally {

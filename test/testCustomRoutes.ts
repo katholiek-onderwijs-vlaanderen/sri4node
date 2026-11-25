@@ -508,6 +508,59 @@ module.exports = function (httpClient) {
         assert.deepEqual(JSON.parse(bufArr.join("")), ["f", "o", "o", "b", "a", "r", "!"]);
       });
 
+      it("streaming file upload: handler resolving during an unfinished upload should finish the response and not hang", async () => {
+        const boundary = "----sri4nodeTestBoundary";
+        const sendUnfinishedUpload = () =>
+          new Promise<{ status: number; body: string }>((resolve, reject) => {
+            let timer: NodeJS.Timeout;
+            const req = http.request(
+              {
+                host: "localhost",
+                port: 5000,
+                method: "POST",
+                path: "/persons/ab0fb783-0d36-4511-8ca5-9e29390eea4a/upStreamHandlerResolvesEarly",
+                headers: {
+                  "content-type": `multipart/form-data; boundary=${boundary}`,
+                  "transfer-encoding": "chunked",
+                },
+              },
+              (res) => {
+                let body = "";
+                res.setEncoding("utf8");
+                res.on("data", (c) => (body += c));
+                // wait for the END of the response: with JSON streaming the 200 header is sent early
+                res.on("end", () => {
+                  clearTimeout(timer);
+                  req.destroy();
+                  resolve({ status: res.statusCode ?? 0, body });
+                });
+                res.on("error", () => {});
+              },
+            );
+            req.on("error", () => {}); // server may close the socket while we are still sending
+            timer = setTimeout(() => {
+              req.destroy();
+              reject(
+                new Error("response not finished: parser kept waiting after the handler resolved"),
+              );
+            }, 3000);
+            // body is NOT ended and NOT aborted: the client waits for the response first
+            req.write(
+              `--${boundary}\r\n` +
+                'Content-Disposition: form-data; name="image"; filename="test.jpg"\r\n' +
+                "Content-Type: image/jpeg\r\n\r\n" +
+                "partial content without closing boundary",
+            );
+          });
+
+        // more than the pool size: a held transaction per request would exhaust the pool
+        for (let i = 0; i < 20; i++) {
+          const { status, body } = await sendUnfinishedUpload();
+          assert.equal(status, 200);
+          assert.deepEqual(JSON.parse(body), [{ result: "accepted" }]);
+        }
+      }).timeout(30000);
+
       it("should kick in when there are huge time gaps within the stream with gzip compression enabled", async () => {
         const { body } = await httpClient.get({
           path: "/customStreaming?slowstart",

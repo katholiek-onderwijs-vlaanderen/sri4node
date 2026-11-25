@@ -1588,34 +1588,51 @@ async function configure(app: Application, sriConfig: TSriConfig): Promise<TSriS
                   // Wait till busboy handler are in place (can be done in
                   // beforeStreamingHandler or streamingHandler) before piping request
                   // to busBoy (otherwise events might get lost).
-                  // pipeline (unlike pipe) destroys busboy when inStream fails, so the
-                  // parser does not wait forever after an aborted upload
                   const busBoyPipelinePromise =
                     cr.busBoy && sriRequest.busBoy
                       ? stream_promises.pipeline(sriRequest.inStream, sriRequest.busBoy)
                       : Promise.resolve();
-                  // may reject before Promise.all below is reached: mark handled now,
-                  // the rejection is still reported by awaiting it in Promise.all
-                  busBoyPipelinePromise.catch(() => {});
+                  let pipelineSettled = false;
+                  // may reject before allSettled below is reached: mark handled now,
+                  // the rejection is still reported via allSettled
+                  busBoyPipelinePromise
+                    .catch(() => {})
+                    .finally(() => {
+                      pipelineSettled = true;
+                    });
 
-                  // If the handler rejects while the upload is still unfinished, cancel the parser:
-                  // otherwise the pipeline keeps waiting for input, which blocks error reporting
-                  // and keeps the transaction open. The handler error stays the reported error.
-                  streamingHandlerPromise.catch((handlerErr) => {
+                  // Cancel an unfinished parser as soon as the handler settles, otherwise the
+                  // pipeline keeps waiting for input (possibly forever if the client waits for
+                  // the response first), which blocks the response and keeps the transaction open.
+                  // Policy:
+                  // - handler rejected: its error is reported
+                  // - handler resolved early: the remaining input is ignored, and the pipeline
+                  //   error caused by this cancellation is NOT reported
+                  let parserCancelledAfterHandlerSuccess = false;
+                  const cancelUnfinishedParser = (reason: Error) => {
                     const bb = sriRequest.busBoy;
-                    if (cr.busBoy && bb && !bb.destroyed) {
-                      bb.destroy(
+                    if (cr.busBoy && bb && !bb.destroyed && !pipelineSettled) {
+                      bb.destroy(reason);
+                      return true;
+                    }
+                    return false;
+                  };
+                  streamingHandlerPromise.then(
+                    () => {
+                      parserCancelledAfterHandlerSuccess = cancelUnfinishedParser(
+                        new Error("streamingHandler finished before the upload was complete"),
+                      );
+                    },
+                    (handlerErr) => {
+                      cancelUnfinishedParser(
                         handlerErr instanceof Error ? handlerErr : new Error(String(handlerErr)),
                       );
-                    }
-                  });
+                    },
+                  );
 
                   try {
-                    // Wait for BOTH to settle: if the pipeline fails while the handler is still
-                    // working on the transaction, the transaction must not be rolled back / released
+                    // Wait for BOTH to settle: the transaction must not be rolled back / released
                     // by expressWrapper before the handler has stopped using it.
-                    // Busboy is destroyed by the pipeline, so a well-behaved handler (awaiting
-                    // busboy 'close' / rejecting on 'error') settles shortly afterwards.
                     const [handlerResult, pipelineResult] = await Promise.allSettled([
                       streamingHandlerPromise,
                       busBoyPipelinePromise,
@@ -1627,7 +1644,10 @@ async function configure(app: Application, sriConfig: TSriConfig): Promise<TSriS
                     if (handlerResult.status === "rejected") {
                       throw handlerResult.reason;
                     }
-                    if (pipelineResult.status === "rejected") {
+                    if (
+                      pipelineResult.status === "rejected" &&
+                      !parserCancelledAfterHandlerSuccess
+                    ) {
                       throw pipelineResult.reason;
                     }
                   } finally {

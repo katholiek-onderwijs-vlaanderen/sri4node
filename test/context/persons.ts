@@ -534,6 +534,21 @@ module.exports = function (sri4node: typeof Sri4Node) {
           stream.push(null);
         },
       },
+      {
+        routePostfix: "/:key/upStreamHandlerResolvesEarly",
+        httpMethods: ["POST"],
+        readOnly: false,
+        busBoy: true,
+        streamingHandler: async (_tx, sriRequest: TSriRequest, stream) => {
+          sriRequest.busBoy?.on("file", (_fieldname, file) => {
+            file.on("error", () => {}); // file stream is destroyed when the parser is cancelled
+            file.resume();
+          });
+          // done as soon as the first file starts: do NOT wait for the rest of the upload
+          await pEvent(sriRequest.busBoy!, "file");
+          stream.push({ result: "accepted" });
+        },
+      },
     ],
     schema: {
       $schema: "http://json-schema.org/schema#",
