@@ -4909,6 +4909,15 @@ var expressWrapper = (func, sriConfig, mapping, isStreamingRequest, isBatchReque
           msg: "Error in streaming request after headers were sent; destroying stream.",
           error: errorToLogObject(err)
         });
+        resp.write(
+          "\n\n\n____________________________ E R R O R (expressWrapper)____________________________________\n"
+        );
+        resp.write("Error in streaming request after headers were sent; destroying stream.\n");
+        resp.write(`Check the server logs for more details (reqId ${getReqId()}).
+`);
+        resp.write(
+          "\n___________________________________________________________________________________________\n"
+        );
       }
       resp.on("drain", async () => {
         await resp.destroy();
