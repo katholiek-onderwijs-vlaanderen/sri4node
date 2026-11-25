@@ -561,6 +561,42 @@ module.exports = function (httpClient) {
         }
       }).timeout(30000);
 
+      it("streaming file upload: a specific SriError from the handler should survive a client disconnect", async () => {
+        const testId = `t${Date.now()}`;
+        const boundary = "----sri4nodeTestBoundary";
+        const req = http.request({
+          host: "localhost",
+          port: 5000,
+          method: "POST",
+          path: `/persons/ab0fb783-0d36-4511-8ca5-9e29390eea4a/upStreamThrowsAfterDisconnect?testId=${testId}`,
+          headers: {
+            "content-type": `multipart/form-data; boundary=${boundary}`,
+            "transfer-encoding": "chunked",
+          },
+        });
+        req.on("error", () => {}); // the abort is intended
+        req.write(
+          `--${boundary}\r\n` +
+            'Content-Disposition: form-data; name="image"; filename="test.jpg"\r\n' +
+            "Content-Type: image/jpeg\r\n\r\n" +
+            "partial content without closing boundary",
+        );
+        await sleep(300);
+        req.destroy(); // client disconnects mid-upload
+        await sleep(500); // let the server handle the error
+
+        const response = await httpClient.get({
+          path: `/persons/error_seen_by_hook/${testId}`,
+          auth: "kevin",
+        });
+        assert.equal(response.status, 200);
+        assert.deepEqual(
+          response.body.error,
+          { status: 422, code: "handler.failed.after.disconnect" },
+          "the handler error was replaced by a 499",
+        );
+      }).timeout(10000);
+
       it("should kick in when there are huge time gaps within the stream with gzip compression enabled", async () => {
         const { body } = await httpClient.get({
           path: "/customStreaming?slowstart",

@@ -8,6 +8,7 @@ import { TSriRequest } from "../../sri4node";
 
 import { SriError, TResourceDefinition } from "../../js/typeDefinitions";
 import * as Sri4Node from "../../index";
+import { errorsSeenByHook } from "./sharedTestState";
 
 module.exports = function (sri4node: typeof Sri4Node) {
   const isHrefAPermalink = function (href) {
@@ -548,6 +549,34 @@ module.exports = function (sri4node: typeof Sri4Node) {
           await pEvent(sriRequest.busBoy!, "file");
           stream.push({ result: "accepted" });
         },
+      },
+      {
+        routePostfix: "/:key/upStreamThrowsAfterDisconnect",
+        httpMethods: ["POST"],
+        readOnly: false,
+        busBoy: true,
+        streamingHandler: async (_tx, sriRequest: TSriRequest, _stream) => {
+          sriRequest.busBoy?.on("file", (_fieldname, file) => {
+            file.on("error", () => {});
+            file.resume();
+          });
+          // the client disconnects mid-upload, so this rejects
+          await pEvent(sriRequest.busBoy!, "close").catch(() => {});
+          // a specific application error that must survive the disconnect
+          throw new SriError({
+            status: 422,
+            errors: [{ code: "handler.failed.after.disconnect", msg: "for testing" }],
+          });
+        },
+      },
+      {
+        routePostfix: "/error_seen_by_hook/:testId",
+        httpMethods: ["GET"],
+        readOnly: true,
+        handler: async (_tx, sriRequest: TSriRequest) => ({
+          status: 200,
+          body: { error: errorsSeenByHook.get(sriRequest.params.testId) ?? null },
+        }),
       },
     ],
     schema: {

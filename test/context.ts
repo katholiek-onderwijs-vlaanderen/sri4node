@@ -25,6 +25,7 @@ import { IClient } from "pg-promise/typescript/pg-subset";
 let configCache: TSriConfig;
 
 import * as sri4nodeTS from "../index";
+import { errorsSeenByHook } from "./context/sharedTestState";
 
 function config(
   sri4node: typeof sri4nodeTS,
@@ -144,6 +145,19 @@ function config(
       (sriRequest) => {
         dummyLogger.log(`afterRequest hook of ${sriRequest.id}`);
         dummyLogger.log(`final beforePhaseCntr: ${sriRequest.userData.beforePhaseCntr}`);
+      },
+    ],
+
+    errorHandler: [
+      // ...existing errorHandler hooks...
+      (sriRequest, err) => {
+        const testId = sriRequest.query?.testId;
+        if (typeof testId === "string") {
+          errorsSeenByHook.set(testId, {
+            status: err?.status,
+            code: err?.body?.errors?.[0]?.code,
+          });
+        }
       },
     ],
 

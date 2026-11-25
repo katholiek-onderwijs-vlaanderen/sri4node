@@ -1637,18 +1637,22 @@ async function configure(app: Application, sriConfig: TSriConfig): Promise<TSriS
                       streamingHandlerPromise,
                       busBoyPipelinePromise,
                     ]);
-                    if (inStreamAborted()) {
-                      throw clientAbortedSriError();
-                    }
-                    // the handler error is the most informative one, report it first
+                    // Report real errors first, so a specific SriError (non-500) survives a
+                    // client disconnect. normalizeClientAbortError turns only generic errors
+                    // into a 499 when the client is gone.
+                    // The handler error is the most informative one, so it goes first.
                     if (handlerResult.status === "rejected") {
-                      throw handlerResult.reason;
+                      throw normalizeClientAbortError(handlerResult.reason, sriRequest);
                     }
                     if (
                       pipelineResult.status === "rejected" &&
                       !parserCancelledAfterHandlerSuccess
                     ) {
-                      throw pipelineResult.reason;
+                      throw normalizeClientAbortError(pipelineResult.reason, sriRequest);
+                    }
+                    // no reportable error, but nobody receives the response anymore
+                    if (inStreamAborted()) {
+                      throw clientAbortedSriError();
                     }
                   } finally {
                     if (keepAliveTimer !== null) {

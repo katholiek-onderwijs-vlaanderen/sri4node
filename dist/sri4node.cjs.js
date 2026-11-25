@@ -5645,14 +5645,14 @@ async function configure(app, sriConfig) {
                       streamingHandlerPromise,
                       busBoyPipelinePromise
                     ]);
-                    if (inStreamAborted()) {
-                      throw clientAbortedSriError();
-                    }
                     if (handlerResult.status === "rejected") {
-                      throw handlerResult.reason;
+                      throw normalizeClientAbortError(handlerResult.reason, sriRequest);
                     }
                     if (pipelineResult.status === "rejected" && !parserCancelledAfterHandlerSuccess) {
-                      throw pipelineResult.reason;
+                      throw normalizeClientAbortError(pipelineResult.reason, sriRequest);
+                    }
+                    if (inStreamAborted()) {
+                      throw clientAbortedSriError();
                     }
                   } finally {
                     if (keepAliveTimer !== null) {
