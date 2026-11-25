@@ -8,7 +8,7 @@ import { TSriRequest } from "../../sri4node";
 
 import { SriError, TResourceDefinition } from "../../js/typeDefinitions";
 import * as Sri4Node from "../../index";
-import { errorsSeenByHook } from "./sharedTestState";
+import { errorsSeenByHook, uploadFileArrived } from "./sharedTestState";
 
 module.exports = function (sri4node: typeof Sri4Node) {
   const isHrefAPermalink = function (href) {
@@ -577,6 +577,23 @@ module.exports = function (sri4node: typeof Sri4Node) {
           status: 200,
           body: { error: errorsSeenByHook.get(sriRequest.params.testId) ?? null },
         }),
+      },
+      {
+        routePostfix: "/:key/upStreamSignalled",
+        httpMethods: ["POST"],
+        readOnly: false,
+        busBoy: true,
+        streamingHandler: async (_tx, sriRequest: TSriRequest, stream) => {
+          const testId = sriRequest.query.testId;
+          sriRequest.busBoy?.on("file", (_fieldname, file) => {
+            file.on("error", () => {}); // destroyed on client abort
+            file.resume();
+            uploadFileArrived.emit("arrived", testId);
+          });
+          // keep the transaction in use until the upload ends or is aborted
+          await pEvent(sriRequest.busBoy!, "close").catch(() => {});
+          stream.push("OK");
+        },
       },
     ],
     schema: {

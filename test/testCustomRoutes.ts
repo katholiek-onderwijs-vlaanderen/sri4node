@@ -8,6 +8,8 @@ import FormData from "form-data";
 import { performance } from "perf_hooks";
 import http from "http";
 
+import { waitForUploadFile } from "./context/sharedTestState";
+
 module.exports = function (httpClient) {
   describe("Custom routes", () => {
     it("should return the response for the custom route", async () => {
@@ -174,16 +176,17 @@ module.exports = function (httpClient) {
     });
 
     /**
-     * Start a multipart upload, send part of the body and abort it.
-     * Resolves after the abort, when the server has received the partial body.
+     * Start a multipart upload, wait until the server-side busboy handler received the
+     * file part (so the request really holds a transaction), then abort it.
      */
-    const abortedUpload = async () => {
+    const abortedUpload = async (testId: string) => {
       const boundary = "----sri4nodeTestBoundary";
+      const arrived = waitForUploadFile(testId, 3000); // register before sending
       const req = http.request({
         host: "localhost",
         port: 5000,
         method: "POST",
-        path: "/persons/ab0fb783-0d36-4511-8ca5-9e29390eea4a/upStream",
+        path: `/persons/ab0fb783-0d36-4511-8ca5-9e29390eea4a/upStreamSignalled?testId=${testId}`,
         headers: {
           "content-type": `multipart/form-data; boundary=${boundary}`,
           "transfer-encoding": "chunked",
@@ -196,27 +199,40 @@ module.exports = function (httpClient) {
           "Content-Type: image/jpeg\r\n\r\n" +
           "partial content without closing boundary",
       );
-      // give the server time to start the transaction and the streaming handler
-      await sleep(300);
-      req.destroy(); // client abort mid-upload
+      try {
+        await arrived;
+      } finally {
+        req.destroy(); // client abort mid-upload (also on timeout: don't leave it open)
+      }
     };
 
     /** Fail clearly instead of hanging until the mocha timeout. */
-    const withTimeout = <T>(p: Promise<T>, ms: number, msg: string): Promise<T> =>
-      Promise.race([
+    const withTimeout = <T>(p: Promise<T>, ms: number, msg: string): Promise<T> => {
+      let timer: NodeJS.Timeout;
+      return Promise.race([
         p,
-        new Promise<T>((_resolve, reject) => setTimeout(() => reject(new Error(msg)), ms)),
-      ]);
+        new Promise<T>((_resolve, reject) => {
+          timer = setTimeout(() => reject(new Error(msg)), ms);
+        }),
+      ]).finally(() => clearTimeout(timer));
+    };
 
     it("streaming file upload (multipart form) interrupted by the client should not hang or leak", async () => {
-      // more aborted uploads than the pool size (max 16): if each of them would keep its
-      // transaction open, the pool is exhausted and the requests below would hang
-      const nrOfAborts = 20;
-      // for (let i = 0; i < nrOfAborts; i++) {
-      //   await abortedUpload();
-      // }
+      const poolSize = 16; // cfr. db pool max in test config
+      const nrOfAborts = poolSize + 4;
+      let reachedBusboy = 0;
 
-      await Promise.all(Array.from({ length: nrOfAborts }, () => abortedUpload()));
+      // sequential on purpose: if every abort leaked its connection, upload nr poolSize+1
+      // would never get a connection, never reach busboy, and fail with a clear timeout
+      for (let i = 0; i < nrOfAborts; i++) {
+        await abortedUpload(`abort-${Date.now()}-${i}`);
+        reachedBusboy++;
+      }
+      assert.isAbove(
+        reachedBusboy,
+        poolSize,
+        "not enough uploads reached busboy to prove there is no connection leak",
+      );
 
       // give the server time to roll back
       await sleep(500);
