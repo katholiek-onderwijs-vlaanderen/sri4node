@@ -633,6 +633,28 @@ module.exports = function (sri4node: typeof Sri4Node) {
           await pEvent(stream, "finish");
         },
       },
+      {
+        routePostfix: "/:key/upStreamParserErrorsItself",
+        httpMethods: ["POST"],
+        readOnly: false,
+        busBoy: true,
+        binaryStream: true,
+        streamingHandler: async (_tx, sriRequest: TSriRequest, _stream) => {
+          const bb = sriRequest.busBoy!;
+          bb.on("file", (_fieldname, file) => {
+            file.on("error", () => {});
+            file.resume();
+          });
+          await pEvent(bb, "file");
+          const err = new SriError({
+            status: 413,
+            errors: [{ code: "upload.rejected", msg: "for testing" }],
+          });
+          // the parser is already destroyed BEFORE the handler rejects
+          bb.destroy(err);
+          throw err;
+        },
+      },
     ],
     schema: {
       $schema: "http://json-schema.org/schema#",

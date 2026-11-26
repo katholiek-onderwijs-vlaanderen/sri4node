@@ -1618,23 +1618,32 @@ async function configure(app: Application, sriConfig: TSriConfig): Promise<TSriS
                   //   error caused by this cancellation is NOT reported
                   let parserCancelledAfterHandlerSuccess = false;
 
-                  // The remaining request body is never read after a cancel, so the connection
-                  // cannot be reused safely: close it once the response is done. Otherwise Node
-                  // keeps the keep-alive socket waiting for the rest of the body (until
+                  // The remaining request body is never read after a cancel or parser error, so the
+                  // connection cannot be reused safely: close it once the response is done. Otherwise
+                  // Node keeps the keep-alive socket waiting for the rest of the body (until
                   // requestTimeout), and a client/proxy reusing it stalls.
+                  // Idempotent; only closes when the request body was not fully read.
+                  let connectionMarkedNotReusable = false;
                   const markConnectionNotReusable = () => {
+                    if (connectionMarkedNotReusable) {
+                      return;
+                    }
                     const resp = sriRequest.outStream;
                     if (!(resp instanceof ServerResponse)) {
                       return;
                     }
+                    const req = resp.req;
+                    if (!req || req.complete) {
+                      return; // body fully read: connection can be reused
+                    }
+                    connectionMarkedNotReusable = true;
                     if (!resp.headersSent) {
                       // Node then closes the socket itself after the response
                       resp.setHeader("Connection", "close");
                     }
                     // headers are often already sent (JSON streaming): close explicitly
                     const closeSocket = () => {
-                      const req = resp.req;
-                      if (req && !req.complete && req.socket && !req.socket.destroyed) {
+                      if (!req.complete && req.socket && !req.socket.destroyed) {
                         req.socket.end(); // flushes the response, then closes
                       }
                     };
@@ -1647,11 +1656,21 @@ async function configure(app: Application, sriConfig: TSriConfig): Promise<TSriS
                     }
                   };
 
+                  // A parser that failed by itself (busboy destroyed itself, or the handler
+                  // destroyed it) also leaves the body unread.
+                  if (cr.busBoy) {
+                    busBoyPipelinePromise.catch(() => markConnectionNotReusable());
+                  }
+
                   const cancelUnfinishedParser = (reason: Error) => {
                     const bb = sriRequest.busBoy;
-                    if (cr.busBoy && bb && !bb.destroyed && !pipelineSettled) {
+                    if (!cr.busBoy || !bb) {
+                      return false;
+                    }
+                    // independent of bb.destroyed: an errored parser leaves the body unread too
+                    markConnectionNotReusable();
+                    if (!bb.destroyed && !pipelineSettled) {
                       bb.destroy(reason);
-                      markConnectionNotReusable();
                       return true;
                     }
                     return false;

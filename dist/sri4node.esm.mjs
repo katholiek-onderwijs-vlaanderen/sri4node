@@ -5604,17 +5604,25 @@ async function configure(app, sriConfig) {
                     pipelineSettled = true;
                   });
                   let parserCancelledAfterHandlerSuccess = false;
+                  let connectionMarkedNotReusable = false;
                   const markConnectionNotReusable = () => {
+                    if (connectionMarkedNotReusable) {
+                      return;
+                    }
                     const resp = sriRequest.outStream;
                     if (!(resp instanceof ServerResponse)) {
                       return;
                     }
+                    const req = resp.req;
+                    if (!req || req.complete) {
+                      return;
+                    }
+                    connectionMarkedNotReusable = true;
                     if (!resp.headersSent) {
                       resp.setHeader("Connection", "close");
                     }
                     const closeSocket = () => {
-                      const req = resp.req;
-                      if (req && !req.complete && req.socket && !req.socket.destroyed) {
+                      if (!req.complete && req.socket && !req.socket.destroyed) {
                         req.socket.end();
                       }
                     };
@@ -5624,11 +5632,17 @@ async function configure(app, sriConfig) {
                       resp.once("finish", closeSocket);
                     }
                   };
+                  if (cr.busBoy) {
+                    busBoyPipelinePromise.catch(() => markConnectionNotReusable());
+                  }
                   const cancelUnfinishedParser = (reason) => {
                     const bb = sriRequest.busBoy;
-                    if (cr.busBoy && bb && !bb.destroyed && !pipelineSettled) {
+                    if (!cr.busBoy || !bb) {
+                      return false;
+                    }
+                    markConnectionNotReusable();
+                    if (!bb.destroyed && !pipelineSettled) {
                       bb.destroy(reason);
-                      markConnectionNotReusable();
                       return true;
                     }
                     return false;
