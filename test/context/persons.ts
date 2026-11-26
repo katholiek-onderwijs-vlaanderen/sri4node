@@ -3,12 +3,13 @@ import pEvent from "p-event";
 import sleep from "await-sleep";
 import fs from "fs";
 import * as streamEqual from "stream-equal";
+import { randomBytes } from "crypto";
 
 import { TSriRequest } from "../../sri4node";
 
 import { SriError, TResourceDefinition } from "../../js/typeDefinitions";
 import * as Sri4Node from "../../index";
-import { errorsSeenByHook, uploadFileArrived } from "./sharedTestState";
+import { errorsSeenByHook, uploadFileArrived, streamingHandlerFinished } from "./sharedTestState";
 
 module.exports = function (sri4node: typeof Sri4Node) {
   const isHrefAPermalink = function (href) {
@@ -653,6 +654,20 @@ module.exports = function (sri4node: typeof Sri4Node) {
           // the parser is already destroyed BEFORE the handler rejects
           bb.destroy(err);
           throw err;
+        },
+      },
+      {
+        routePostfix: "/downStreamLargeWrite",
+        httpMethods: ["POST"],
+        readOnly: false, // write transaction: must be rolled back on a disconnect
+        streamingHandler: async (_tx, sriRequest: TSriRequest, stream) => {
+          // far more than the socket buffers can hold: the response is still draining
+          // after the handler returned, as long as the client does not read
+          const chunk = randomBytes(32 * 1024).toString("hex"); // ~64KB, not compressible
+          for (let i = 0; i < 300; i++) {
+            stream.push({ i, data: chunk }); // ~19MB in total
+          }
+          streamingHandlerFinished.emit("finished", sriRequest.query.testId);
         },
       },
     ],

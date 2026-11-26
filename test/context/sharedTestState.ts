@@ -32,3 +32,25 @@ export function waitForUploadFile(testId: string, ms: number): Promise<void> {
     uploadFileArrived.on("arrived", onArrived);
   });
 }
+
+// emits the testId when a streaming handler has finished (its output may still be draining)
+export const streamingHandlerFinished = new EventEmitter();
+streamingHandlerFinished.setMaxListeners(0);
+
+/** Must be called BEFORE sending the request, so the signal cannot be missed. */
+export function waitForHandlerFinished(testId: string, ms: number): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const onFinished = (id: string) => {
+      if (id === testId) {
+        clearTimeout(timer);
+        streamingHandlerFinished.off("finished", onFinished);
+        resolve();
+      }
+    };
+    const timer = setTimeout(() => {
+      streamingHandlerFinished.off("finished", onFinished);
+      reject(new Error(`streaming handler ${testId} did not finish within ${ms}ms`));
+    }, ms);
+    streamingHandlerFinished.on("finished", onFinished);
+  });
+}

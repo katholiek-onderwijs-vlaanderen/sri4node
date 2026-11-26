@@ -5724,6 +5724,9 @@ async function configure(app, sriConfig) {
                     stream2.push(null);
                   }
                   await streamDonePromise;
+                  if (inStreamAborted()) {
+                    throw clientAbortedSriError();
+                  }
                   return { status: 200 };
                 },
                 config: resolvedSriConfig,

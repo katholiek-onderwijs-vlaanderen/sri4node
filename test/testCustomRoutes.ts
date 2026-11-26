@@ -8,7 +8,7 @@ import FormData from "form-data";
 import { performance } from "perf_hooks";
 import http from "http";
 
-import { waitForUploadFile } from "./context/sharedTestState";
+import { waitForUploadFile, waitForHandlerFinished } from "./context/sharedTestState";
 
 module.exports = function (httpClient) {
   describe("Custom routes", () => {
@@ -749,6 +749,41 @@ module.exports = function (httpClient) {
       );
       assert.equal(status, 413);
       assert.equal(JSON.parse(body).errors[0].code, "upload.rejected");
+    }).timeout(10000);
+
+    it("streaming custom route: a client disconnect while the response is draining should roll back, not commit", async () => {
+      const testId = `drain-${Date.now()}`;
+      const handlerFinished = waitForHandlerFinished(testId, 5000); // register before sending
+
+      const req = http.request({
+        host: "localhost",
+        port: 5000,
+        method: "POST",
+        path: `/persons/downStreamLargeWrite?testId=${testId}`,
+        headers: { "content-type": "application/json" },
+      });
+      req.on("error", () => {}); // the abort is intended
+      req.on("response", (res) => res.pause()); // never read: keep the server draining
+      req.end("{}");
+
+      try {
+        // the handler and (absent) parser have settled; the output is still being drained
+        await handlerFinished;
+      } finally {
+        req.destroy(); // client disconnects during draining
+      }
+      await sleep(500); // let the server finish the request
+
+      const response = await httpClient.get({
+        path: `/persons/error_seen_by_hook/${testId}`,
+        auth: "kevin",
+      });
+      assert.equal(response.status, 200, JSON.stringify(response.body));
+      assert.deepEqual(
+        response.body.error,
+        { status: 499, code: "client.aborted.request" },
+        "the disconnect during draining was not detected: the write transaction was committed",
+      );
     }).timeout(10000);
 
     describe("keep-alive mechanism (send something on a regular interval to keep the connection alive)", () => {

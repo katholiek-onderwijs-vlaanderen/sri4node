@@ -1728,6 +1728,13 @@ async function configure(app: Application, sriConfig: TSriConfig): Promise<TSriS
                   // wait until stream is ended
                   await streamDonePromise;
 
+                  // The client may have disconnected while the response was still draining:
+                  // 'close' then resolves streamDonePromise, but the response never fully
+                  // arrived. Fail, so expressWrapper rolls back instead of committing.
+                  if (inStreamAborted()) {
+                    throw clientAbortedSriError();
+                  }
+
                   return { status: 200 };
                 },
                 config: resolvedSriConfig,
