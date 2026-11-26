@@ -687,6 +687,135 @@ module.exports = function (httpClient) {
       }
     }).timeout(10000);
 
+    it("streaming file upload: an unrelated database error after a client disconnect should not become a 499", async () => {
+      const testId = `dberr-${Date.now()}`;
+      const boundary = "----sri4nodeTestBoundary";
+      const req = http.request({
+        host: "localhost",
+        port: 5000,
+        method: "POST",
+        path: `/persons/ab0fb783-0d36-4511-8ca5-9e29390eea4a/upStreamDbErrorAfterDisconnect?testId=${testId}`,
+        headers: {
+          "content-type": `multipart/form-data; boundary=${boundary}`,
+          "transfer-encoding": "chunked",
+        },
+      });
+      req.on("error", () => {}); // the abort is intended
+      req.write(
+        `--${boundary}\r\n` +
+          'Content-Disposition: form-data; name="image"; filename="test.jpg"\r\n' +
+          "Content-Type: image/jpeg\r\n\r\n" +
+          "partial content without closing boundary",
+      );
+      await sleep(300);
+      req.destroy(); // client disconnects mid-upload
+      await sleep(500); // let the server handle the error
+
+      const response = await httpClient.get({
+        path: `/persons/error_seen_by_hook/${testId}`,
+        auth: "kevin",
+      });
+      assert.equal(response.status, 200, JSON.stringify(response.body));
+      const seen = response.body.error;
+      assert.isNotNull(seen, "errorHandler did not see an error");
+      // the unrelated database error must be reported as a server error, not as a client abort
+      assert.deepEqual(
+        { status: seen.status, code: seen.code },
+        { status: 500, code: "internal.server.error" },
+        "the database error was replaced by a 499",
+      );
+    }).timeout(10000);
+
+    it("streaming binary upload: handler that ends the response before returning still gets its half-read connection closed", async () => {
+      const boundary = "----sri4nodeTestBoundary";
+      // one socket only: a follow-up request would have to reuse the upload's socket
+      const agent = new http.Agent({ keepAlive: true, maxSockets: 1 });
+      try {
+        let socket: import("net").Socket | undefined;
+
+        // 1) unfinished upload; the client does NOT destroy the request, it only waits for the response
+        const { status, body } = await withTimeout(
+          new Promise<{ status: number; body: string }>((resolve, reject) => {
+            const req = http.request(
+              {
+                agent,
+                host: "localhost",
+                port: 5000,
+                method: "POST",
+                path: "/persons/ab0fb783-0d36-4511-8ca5-9e29390eea4a/upStreamBinaryEndsResponseEarly",
+                headers: {
+                  "content-type": `multipart/form-data; boundary=${boundary}`,
+                  "transfer-encoding": "chunked",
+                },
+              },
+              (res) => {
+                let data = "";
+                res.setEncoding("utf8");
+                res.on("data", (c) => (data += c));
+                res.on("end", () => resolve({ status: res.statusCode ?? 0, body: data }));
+                res.on("error", reject);
+              },
+            );
+            req.on("socket", (s) => {
+              socket = s;
+            });
+            req.on("error", () => {}); // the server may close the socket while we are still sending
+            req.write(
+              `--${boundary}\r\n` +
+                'Content-Disposition: form-data; name="image"; filename="test.jpg"\r\n' +
+                "Content-Type: image/jpeg\r\n\r\n" +
+                "partial content without closing boundary",
+            );
+          }),
+          3000,
+          "response not finished after the handler ended it",
+        );
+        assert.equal(status, 200);
+        assert.equal(body, "OK");
+        assert.isDefined(socket, "test setup: no socket captured");
+
+        // 2) the server must close the half-read connection, although 'finish' fired before the cancel
+        const s = socket as import("net").Socket;
+        if (!s.destroyed) {
+          await withTimeout(
+            new Promise<void>((resolve) => s.once("close", () => resolve())),
+            2000,
+            "server kept the connection with an unfinished request body open",
+          );
+        }
+
+        // 3) a follow-up request via the same agent must succeed and not stall on the old socket
+        const followUp = await withTimeout(
+          new Promise<number>((resolve, reject) => {
+            const req = http.request(
+              {
+                agent,
+                host: "localhost",
+                port: 5000,
+                method: "GET",
+                path: "/persons/de32ce31-af0c-4620-988e-1d0de282ee9d/simple",
+                headers: {
+                  authorization: `Basic ${Buffer.from("kevin@email.be:pwd").toString("base64")}`,
+                },
+              },
+              (res) => {
+                res.resume();
+                res.on("end", () => resolve(res.statusCode ?? 0));
+                res.on("error", reject);
+              },
+            );
+            req.on("error", reject);
+            req.end();
+          }),
+          2000,
+          "follow-up request on the keep-alive agent stalled",
+        );
+        assert.equal(followUp, 200);
+      } finally {
+        agent.destroy(); // never leave keep-alive sockets open: they keep mocha alive
+      }
+    }).timeout(10000);
+
     describe("keep-alive mechanism (send something on a regular interval to keep the connection alive)", () => {
       const streamingKeepAliveTimeoutMillis = 3_000; // cfr. ./context.js should be the same value !
 

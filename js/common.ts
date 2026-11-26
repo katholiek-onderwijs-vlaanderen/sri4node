@@ -51,6 +51,36 @@ const logBuffer: { [k: string]: string[] } = {};
 const CLIENT_ABORTED_MSG = "client aborted the request";
 
 /**
+ * Marks the error sri4node uses to destroy inStream on a real client abort.
+ * Symbol.for: shared across bundles/versions in the same process.
+ */
+const CLIENT_ABORT_MARKER = Symbol.for("sri4node.clientAbortError");
+
+/** The error inStream is destroyed with when the client really aborted the request. */
+function createClientAbortError(): Error {
+  const err = new Error(CLIENT_ABORTED_MSG);
+  Object.defineProperty(err, CLIENT_ABORT_MARKER, { value: true });
+  return err;
+}
+
+/**
+ * True if err is the marked client-abort error, or wraps it via `cause`
+ * (a hook may rethrow with `new Error("...", { cause })`).
+ */
+function isClientAbortError(err: unknown): boolean {
+  const seen = new Set<unknown>();
+  let current: any = err;
+  while (current !== null && typeof current === "object" && !seen.has(current)) {
+    if (current[CLIENT_ABORT_MARKER] === true) {
+      return true;
+    }
+    seen.add(current);
+    current = current.cause;
+  }
+  return false;
+}
+
+/**
  * A client abort is not a server error: 499 (nginx convention 'client closed request').
  */
 function clientAbortedSriError() {
@@ -61,19 +91,18 @@ function clientAbortedSriError() {
 }
 
 /**
- * Converts an error caused by a real client abort into an SriError 499.
- * Any other error (parser, application, supplied SriError) is returned unchanged.
- * Only reqCancelled (set on the actual HTTP abort) decides, not the error itself:
- * pipeline() can also destroy inStream with unrelated errors.
+ * Converts ONLY the failure caused by the client abort itself into an SriError 499.
+ * Every other error (database, application, parser, any SriError) is returned unchanged,
+ * even when the client has disconnected, so its diagnostics reach the logs and errorHandler.
+ *
+ * sriRequest is kept in the signature for compatibility with existing callers.
  */
-function normalizeClientAbortError(err: any, sriRequest: TSriRequest | undefined): any {
-  const isSriError = err instanceof SriError || err?.__proto__?.constructor?.name === "SriError";
-
-  if (sriRequest?.reqCancelled === true && !(isSriError && err.status !== 500)) {
-    return clientAbortedSriError();
-  }
-  return err;
+// returns any on purpose: callers treat the result like the original caught error (implicitly any)
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function normalizeClientAbortError(err: any, _sriRequest?: TSriRequest): any {
+  return isClientAbortError(err) ? clientAbortedSriError() : err;
 }
+
 /**
  * Base class for every error that is being thrown throughout the lifetime of an sri request
  */
@@ -1792,10 +1821,10 @@ function generateSriRequest(
       // consumers get an 'error' instead of waiting forever for 'end'
       expressRequest.on("close", () => {
         if (!expressRequest.complete && !inStream.destroyed) {
-          // mark the request as cancelled before failing inStream, so sri4node can tell a real
-          // client abort apart from a parser/application error that also destroys inStream
+          // mark the request as cancelled before failing inStream
           generatedSriRequest.reqCancelled = true;
-          inStream.destroy(new Error(CLIENT_ABORTED_MSG));
+          // the marked error lets sri4node tell THIS failure apart from unrelated errors
+          inStream.destroy(createClientAbortError());
         }
       });
       generatedSriRequest.outStream = outStream.pipe(expressResponse);
@@ -1942,4 +1971,6 @@ export {
   findPropertyInJsonSchema,
   clientAbortedSriError,
   normalizeClientAbortError,
+  isClientAbortError,
+  createClientAbortError,
 };

@@ -156,6 +156,7 @@ function config(
           errorsSeenByHook.set(testId, {
             status: err?.status,
             code: err?.body?.errors?.[0]?.code,
+            message: err?.message,
           });
         }
       },

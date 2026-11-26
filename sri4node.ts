@@ -1632,12 +1632,19 @@ async function configure(app: Application, sriConfig: TSriConfig): Promise<TSriS
                       resp.setHeader("Connection", "close");
                     }
                     // headers are often already sent (JSON streaming): close explicitly
-                    resp.once("finish", () => {
+                    const closeSocket = () => {
                       const req = resp.req;
-                      if (req && !req.complete && !req.socket.destroyed) {
+                      if (req && !req.complete && req.socket && !req.socket.destroyed) {
                         req.socket.end(); // flushes the response, then closes
                       }
-                    });
+                    };
+                    // the handler may already have ended the response itself (binaryStream):
+                    // 'finish' has then already fired, so clean up right away
+                    if (resp.writableFinished) {
+                      closeSocket();
+                    } else {
+                      resp.once("finish", closeSocket);
+                    }
                   };
 
                   const cancelUnfinishedParser = (reason: Error) => {

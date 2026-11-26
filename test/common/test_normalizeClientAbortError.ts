@@ -1,11 +1,12 @@
 import { assert } from "chai";
-import { normalizeClientAbortError } from "../../js/common";
+import {
+  normalizeClientAbortError,
+  createClientAbortError,
+  isClientAbortError,
+} from "../../js/common";
 import { SriError, TSriRequest } from "../../js/typeDefinitions";
 
-/**
- * Simulates an SriError created by another bundle/version of sri4node:
- * same class name, but a different class object, so `instanceof` fails.
- */
+/** SriError from another bundle: same name, different class object. */
 function makeForeignSriError(status: number) {
   // eslint-disable-next-line @typescript-eslint/no-shadow
   class SriError {
@@ -21,46 +22,48 @@ function makeForeignSriError(status: number) {
 }
 
 const cancelledRequest = { reqCancelled: true } as TSriRequest;
-const activeRequest = { reqCancelled: false } as TSriRequest;
 
 describe("normalizeClientAbortError", () => {
-  it("test setup: a foreign SriError is not an instanceof the local SriError", () => {
-    assert.isFalse(makeForeignSriError(413) instanceof SriError);
-  });
-
-  it("should preserve a non-500 SriError from another bundle when the request is cancelled", () => {
-    const foreign = makeForeignSriError(413);
-    const result = normalizeClientAbortError(foreign, cancelledRequest);
-    assert.strictEqual(result, foreign, "foreign SriError was replaced");
-    assert.equal(result.status, 413);
-    assert.deepEqual(result.body.errors, [{ code: "foreign.error" }]);
-  });
-
-  it("should preserve a non-500 local SriError when the request is cancelled", () => {
-    const local = new SriError({ status: 413, errors: [{ code: "local.error" }] });
-    assert.strictEqual(normalizeClientAbortError(local, cancelledRequest), local);
-  });
-
-  it("should turn a foreign SriError 500 into a 499 when the request is cancelled", () => {
-    const result = normalizeClientAbortError(makeForeignSriError(500), cancelledRequest);
-    assert.equal(result.status, 499);
-  });
-
-  it("should turn a plain Error into a 499 when the request is cancelled", () => {
-    const result = normalizeClientAbortError(
-      new Error("client aborted the request"),
-      cancelledRequest,
-    );
+  it("should turn the marked client-abort error into a 499", () => {
+    const result = normalizeClientAbortError(createClientAbortError(), cancelledRequest);
     assert.instanceOf(result, SriError);
     assert.equal(result.status, 499);
     assert.equal(result.body.errors[0].code, "client.aborted.request");
   });
 
-  it("should leave every error unchanged when the request is not cancelled", () => {
-    const plain = new Error("boom");
-    const foreign = makeForeignSriError(500);
-    assert.strictEqual(normalizeClientAbortError(plain, activeRequest), plain);
-    assert.strictEqual(normalizeClientAbortError(foreign, activeRequest), foreign);
-    assert.strictEqual(normalizeClientAbortError(plain, undefined), plain);
+  it("should turn an error wrapping the client-abort error (cause) into a 499", () => {
+    const wrapped = new Error("hook failed while reading the body", {
+      cause: createClientAbortError(),
+    });
+    assert.equal(normalizeClientAbortError(wrapped, cancelledRequest).status, 499);
+  });
+
+  it("should preserve an unrelated plain error after the client disconnected", () => {
+    const dbError = Object.assign(new Error("duplicate key value"), { code: "23505" });
+    assert.strictEqual(normalizeClientAbortError(dbError, cancelledRequest), dbError);
+  });
+
+  it("should preserve an explicit SriError 500 after the client disconnected", () => {
+    const err = new SriError({ status: 500, errors: [{ code: "app.failed" }] });
+    assert.strictEqual(normalizeClientAbortError(err, cancelledRequest), err);
+  });
+
+  it("should preserve a non-500 SriError from another bundle after the client disconnected", () => {
+    const foreign = makeForeignSriError(413);
+    assert.strictEqual(normalizeClientAbortError(foreign, cancelledRequest), foreign);
+  });
+
+  it("should not be fooled by an error that only has the same message", () => {
+    const lookalike = new Error("client aborted the request");
+    assert.isFalse(isClientAbortError(lookalike));
+    assert.strictEqual(normalizeClientAbortError(lookalike, cancelledRequest), lookalike);
+  });
+
+  it("should handle non-objects and circular causes", () => {
+    assert.isFalse(isClientAbortError(undefined));
+    assert.isFalse(isClientAbortError("txRejected"));
+    const a: any = new Error("a");
+    a.cause = a;
+    assert.isFalse(isClientAbortError(a));
   });
 });

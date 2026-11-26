@@ -595,6 +595,44 @@ module.exports = function (sri4node: typeof Sri4Node) {
           stream.push("OK");
         },
       },
+      {
+        routePostfix: "/:key/upStreamDbErrorAfterDisconnect",
+        httpMethods: ["POST"],
+        readOnly: false,
+        busBoy: true,
+        streamingHandler: async (tx, sriRequest: TSriRequest, _stream) => {
+          sriRequest.busBoy?.on("file", (_fieldname, file) => {
+            file.on("error", () => {});
+            file.resume();
+          });
+          await pEvent(sriRequest.busBoy!, "close").catch(() => {});
+          // unrelated failure after the client disconnected: must NOT become a 499
+          await tx.none("SELECT * FROM table_that_does_not_exist");
+        },
+      },
+      {
+        routePostfix: "/:key/upStreamBinaryEndsResponseEarly",
+        httpMethods: ["POST"],
+        readOnly: false,
+        busBoy: true,
+        binaryStream: true,
+        beforeStreamingHandler: async (_tx, _sriRequest, _customMapping) => ({
+          status: 200,
+          headers: [["Content-Type", "text/plain"]],
+        }),
+        streamingHandler: async (_tx, sriRequest: TSriRequest, stream) => {
+          sriRequest.busBoy?.on("file", (_fieldname, file) => {
+            file.on("error", () => {}); // destroyed when the parser is cancelled
+            file.resume();
+          });
+          // done as soon as the first file starts: do NOT wait for the rest of the upload
+          await pEvent(sriRequest.busBoy!, "file");
+          // end the response ourselves and wait until it is fully written,
+          // so 'finish' has fired BEFORE sri4node cancels the parser
+          stream.end("OK");
+          await pEvent(stream, "finish");
+        },
+      },
     ],
     schema: {
       $schema: "http://json-schema.org/schema#",

@@ -246,18 +246,32 @@ function initializeConsoleProxy() {
 var pgp;
 var logBuffer = {};
 var CLIENT_ABORTED_MSG = "client aborted the request";
+var CLIENT_ABORT_MARKER = /* @__PURE__ */ Symbol.for("sri4node.clientAbortError");
+function createClientAbortError() {
+  const err = new Error(CLIENT_ABORTED_MSG);
+  Object.defineProperty(err, CLIENT_ABORT_MARKER, { value: true });
+  return err;
+}
+function isClientAbortError(err) {
+  const seen = /* @__PURE__ */ new Set();
+  let current = err;
+  while (current !== null && typeof current === "object" && !seen.has(current)) {
+    if (current[CLIENT_ABORT_MARKER] === true) {
+      return true;
+    }
+    seen.add(current);
+    current = current.cause;
+  }
+  return false;
+}
 function clientAbortedSriError() {
   return new SriError({
     status: 499,
     errors: [{ code: "client.aborted.request", msg: CLIENT_ABORTED_MSG }]
   });
 }
-function normalizeClientAbortError(err, sriRequest) {
-  const isSriError = err instanceof SriError || err?.__proto__?.constructor?.name === "SriError";
-  if (sriRequest?.reqCancelled === true && !(isSriError && err.status !== 500)) {
-    return clientAbortedSriError();
-  }
-  return err;
+function normalizeClientAbortError(err, _sriRequest) {
+  return isClientAbortError(err) ? clientAbortedSriError() : err;
 }
 function hrtimeToMilliseconds([seconds, nanoseconds]) {
   return seconds * 1e3 + nanoseconds / 1e6;
@@ -1111,7 +1125,7 @@ function generateSriRequest(expressRequest = void 0, expressResponse = void 0, b
       expressRequest.on("close", () => {
         if (!expressRequest.complete && !inStream.destroyed) {
           generatedSriRequest.reqCancelled = true;
-          inStream.destroy(new Error(CLIENT_ABORTED_MSG));
+          inStream.destroy(createClientAbortError());
         }
       });
       generatedSriRequest.outStream = outStream.pipe(expressResponse);
@@ -5638,12 +5652,17 @@ async function configure(app, sriConfig) {
                     if (!resp.headersSent) {
                       resp.setHeader("Connection", "close");
                     }
-                    resp.once("finish", () => {
+                    const closeSocket = () => {
                       const req = resp.req;
-                      if (req && !req.complete && !req.socket.destroyed) {
+                      if (req && !req.complete && req.socket && !req.socket.destroyed) {
                         req.socket.end();
                       }
-                    });
+                    };
+                    if (resp.writableFinished) {
+                      closeSocket();
+                    } else {
+                      resp.once("finish", closeSocket);
+                    }
                   };
                   const cancelUnfinishedParser = (reason) => {
                     const bb = sriRequest.busBoy;
