@@ -1,4 +1,3 @@
-/// <reference types="node" />
 import { IDatabase } from "pg-promise";
 import { TPreparedSql, TResourceDefinition } from "./typeDefinitions";
 import { IClient } from "pg-promise/typescript/pg-subset";

@@ -1,4 +1,3 @@
-/// <reference types="node" />
 import pSettle from "p-settle";
 import queue from "emitter-queue";
 import Emitter from "events";

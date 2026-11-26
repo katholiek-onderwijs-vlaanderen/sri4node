@@ -1,11 +1,29 @@
-/// <reference types="node" />
 import Express, { Application, Request, Response } from "express";
-import pgPromise from "pg-promise";
+import pgPromise, { IInitOptions } from "pg-promise";
 import stream from "stream";
-import { TResourceDefinition, TSriConfig, TSriRequest, IExtendedDatabaseConnectionParameters, TDebugChannel, TInternalSriRequest, TDebugLogFunction, TErrorLogFunction, TLogDebug, TInformationSchema, TResolvedLogDebug, TResolvedSriConfig } from "./typeDefinitions";
+import { TResourceDefinition, TSriConfig, TSriRequest, IExtendedDatabaseConnectionParameters, TDebugChannel, TInternalSriRequest, TDebugLogFunction, TErrorLogFunction, SriError, TLogDebug, TInformationSchema, TResolvedLogDebug, TResolvedSriConfig } from "./typeDefinitions";
 import * as emt from "./express-middleware-timer";
 import { JSONSchema4 } from "json-schema";
 import { IClient } from "pg-promise/typescript/pg-subset";
+/** The error inStream is destroyed with when the client really aborted the request. */
+declare function createClientAbortError(): Error;
+/**
+ * True if err is the marked client-abort error, or wraps it via `cause`
+ * (a hook may rethrow with `new Error("...", { cause })`).
+ */
+declare function isClientAbortError(err: unknown): boolean;
+/**
+ * A client abort is not a server error: 499 (nginx convention 'client closed request').
+ */
+declare function clientAbortedSriError(): SriError;
+/**
+ * Converts ONLY the failure caused by the client abort itself into an SriError 499.
+ * Every other error (database, application, parser, any SriError) is returned unchanged,
+ * even when the client has disconnected, so its diagnostics reach the logs and errorHandler.
+ *
+ * sriRequest is kept in the signature for compatibility with existing callers.
+ */
+declare function normalizeClientAbortError(err: any, _sriRequest?: TSriRequest): any;
 /**
  * Base class for every error that is being thrown throughout the lifetime of an sri request
  */
@@ -141,7 +159,7 @@ declare function transformObjectToRow(obj: Record<string, any>, resourceMapping:
  * @param pgpInitOptions
  * @param extraOptions
  */
-declare function pgInit(pgpInitOptions: pgPromise.IInitOptions<{}, IClient> | undefined, extraOptions: {
+declare function pgInit(pgpInitOptions: IInitOptions | undefined, extraOptions: {
     schema?: pgPromise.ValidSchema | ((dc: any) => pgPromise.ValidSchema) | undefined;
     connectionInitSql?: string;
     monitor: boolean;
@@ -184,7 +202,7 @@ declare function createPreparedStatement(details: pgPromise.IPreparedStatement |
 declare function pgExec(db: pgPromise.IDatabase<unknown, IClient>, query: any, sriRequest?: TSriRequest): Promise<any>;
 declare function pgResult(db: pgPromise.IDatabase<unknown, IClient>, query: any, sriRequest?: TSriRequest): Promise<pgPromise.IResultExt<unknown>>;
 declare function startTransaction(db: pgPromise.IDatabase<unknown, IClient>, mode?: {
-    begin(cap?: boolean | undefined): string;
+    begin(cap?: boolean): string;
 }): Promise<{
     tx: pgPromise.ITask<any>;
     resolveTx: () => Promise<void>;
@@ -256,4 +274,4 @@ declare function generateSriRequest(expressRequest?: Express.Request | undefined
  *  if the property is not found
  */
 declare function findPropertyInJsonSchema(schema: JSONSchema4, propertyName: string): any;
-export { hrtimeToMilliseconds, isLogChannelEnabled, debugAnyChannelAllowed, debug, error, errorToLogObject, getParentSriRequest, installEMT, setServerTimingHdr, emtReportToServerTiming, createDebugLogConfigObject, handleRequestDebugLog, urlToTypeAndKey, isUuid, parseResource, errorAsCode, typeToConfig, typeToMapping, sqlColumnNames, transformObjectToRow, transformRowToObject, pgInit, pgConnect, maskDatabaseConnectionParameters, pgExec, pgResult, createPreparedStatement, startTransaction, startTask, installVersionIncTriggerOnTable, getCountResult, tableFromMapping, isEqualSriObject, settleResultsToSriResults, createReadableStream, getParentSriRequestFromRequestMap, getPgp, generateSriRequest, checkSriConfigWithDb, findPropertyInJsonSchema, };
+export { hrtimeToMilliseconds, isLogChannelEnabled, debugAnyChannelAllowed, debug, error, errorToLogObject, getParentSriRequest, installEMT, setServerTimingHdr, emtReportToServerTiming, createDebugLogConfigObject, handleRequestDebugLog, urlToTypeAndKey, isUuid, parseResource, errorAsCode, typeToConfig, typeToMapping, sqlColumnNames, transformObjectToRow, transformRowToObject, pgInit, pgConnect, maskDatabaseConnectionParameters, pgExec, pgResult, createPreparedStatement, startTransaction, startTask, installVersionIncTriggerOnTable, getCountResult, tableFromMapping, isEqualSriObject, settleResultsToSriResults, createReadableStream, getParentSriRequestFromRequestMap, getPgp, generateSriRequest, checkSriConfigWithDb, findPropertyInJsonSchema, clientAbortedSriError, normalizeClientAbortError, isClientAbortError, createClientAbortError, };

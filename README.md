@@ -964,12 +964,72 @@ The possbile scenario's:
     The busBoy event handlers can be set in the beforeStreamingHandler or the streamingHandler.
   - `busBoyConfig`: optional config object to be passed to busBoy (headers will be set by sri4node).
 
+  **Handling interrupted uploads**
+
+  When the client aborts the request while the body is still being sent, sri4node destroys
+  `sriRequest.inStream` with an error (`client aborted the request`). This error is propagated
+  to busBoy, and busBoy propagates it to the file stream that is being read at that moment.
+  The request then fails and the database transaction is rolled back.
+
+  To handle this correctly, a streamingHandler using busBoy should:
+
+  - add an `'error'` listener on **every** file stream received in the `'file'` event. Without
+    a listener, the abort error is emitted as an uncaught exception, which crashes the process.
+  - wait for busBoy to finish in a way that also **rejects** on failure (e.g. `pEvent(sriRequest.busBoy, 'close')`,
+    which rejects on `'error'`), and check `sriRequest.busBoy.errored` afterwards.
+  - not leave promises created per file (e.g. for processing the file content) unhandled:
+    attach a `.catch()` or await them, otherwise an aborted upload causes an unhandled rejection.
+
+  Example:
+
+  ```javascript
+  streamingHandler: async (tx, sriRequest, stream) => {
+    const filePromises = [];
+    sriRequest.busBoy.on('file', (fieldname, file, info) => {
+      // mandatory: busBoy destroys this stream with an error on an aborted upload
+      file.on('error', () => {});
+      const p = processFile(file, info); // your own (async) processing
+      p.catch(() => {}); // avoid unhandled rejection, still awaited below
+      filePromises.push(p);
+    });
+
+    // Wait for every file task before propagating a parser or processing error.
+    let fileResults;
+    try {
+      await pEvent(sriRequest.busBoy, 'close');
+      if (sriRequest.busBoy.errored) {
+        throw sriRequest.busBoy.errored;
+      }
+    } finally {
+      fileResults = await Promise.allSettled(filePromises);
+    }
+    for (const result of fileResults) {
+      if (result.status === 'rejected') {
+        throw result.reason;
+      }
+    }
+    stream.push('OK');
+    stream.push(null);
+  },
+  ```
+
+  Remarks:
+
+  - The listeners on busBoy must be attached in the beforeStreamingHandler or synchronously at
+    the start of the streamingHandler. sri4node only starts feeding the request body to busBoy
+    after the streamingHandler has been called, so no events are lost.
+  - Do not use `async` functions as busBoy event listeners: an exception thrown in such a listener
+    becomes an unhandled rejection. Instead, catch errors in the listener and call
+    `sriRequest.busBoy.destroy(err)`, so that the failure is reported via busBoy.
+  - Do not await per-file promises inside the `'file'` listener. Collect them and await them
+    after busBoy has finished, as shown above.
+
 Streaming custom requests cannot be used in batch, the others can be used in batch.
 
 For examples of all the custom scenarios, see the code in the sri4node tests:
 
-- https://github.com/katholiek-onderwijs-vlaanderen/sri4node/blob/master/test/testCustomRoutes.js
-- https://github.com/katholiek-onderwijs-vlaanderen/sri4node/blob/master/test/context/persons.js
+- https://github.com/katholiek-onderwijs-vlaanderen/sri4node/blob/master/test/testCustomRoutes.ts
+- https://github.com/katholiek-onderwijs-vlaanderen/sri4node/blob/master/test/context/persons.ts
 
 ## Limiting results
 

@@ -25,6 +25,7 @@ import { IClient } from "pg-promise/typescript/pg-subset";
 let configCache: TSriConfig;
 
 import * as sri4nodeTS from "../index";
+import { errorsSeenByHook } from "./context/sharedTestState";
 
 function config(
   sri4node: typeof sri4nodeTS,
@@ -126,13 +127,38 @@ function config(
       },
     ],
 
-    transformRequest: [utils.lookForBasicAuthUser],
+    transformRequest: [
+      utils.lookForBasicAuthUser,
+      async (req, sriRequest, _tx) => {
+        // test hook: consume the streaming body, so a client abort surfaces in
+        // transformRequest (as a plain Error) before the streaming route is reached
+        if (req.path === "/persons/consume_body_aborted_transform" && sriRequest.inStream) {
+          for await (const _chunk of sriRequest.inStream) {
+            // discard
+          }
+        }
+      },
+    ],
     transformInternalRequest: [utils.copyUserInfo],
 
     afterRequest: [
       (sriRequest) => {
         dummyLogger.log(`afterRequest hook of ${sriRequest.id}`);
         dummyLogger.log(`final beforePhaseCntr: ${sriRequest.userData.beforePhaseCntr}`);
+      },
+    ],
+
+    errorHandler: [
+      (sriRequest, err) => {
+        // sriRequest is undefined when the error happened before it was created
+        const testId = sriRequest?.query?.testId;
+        if (typeof testId === "string") {
+          errorsSeenByHook.set(testId, {
+            status: err?.status,
+            code: err?.body?.errors?.[0]?.code,
+            message: err?.message,
+          });
+        }
       },
     ],
 

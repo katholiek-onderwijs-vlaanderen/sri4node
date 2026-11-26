@@ -23,6 +23,8 @@ import pEvent from "p-event";
 import shortid from "shortid";
 import { createHash, timingSafeEqual } from "crypto";
 
+import * as stream_promises from "stream/promises";
+
 import {
   debug,
   error,
@@ -54,6 +56,8 @@ import {
   createReadableStream,
   findPropertyInJsonSchema,
   errorToLogObject,
+  clientAbortedSriError,
+  normalizeClientAbortError,
 } from "./js/common";
 import * as batch from "./js/batch";
 import { prepareSQL } from "./js/queryObject";
@@ -520,12 +524,16 @@ const expressWrapper = (
         return;
       }
 
-      await applyHooks(
-        "transform request",
-        sriConfig.transformRequest || [],
-        (f) => f(req, sriRequest, t),
-        sriRequest,
-      );
+      try {
+        await applyHooks(
+          "transform request",
+          sriConfig.transformRequest,
+          (func) => func(req, sriRequest, t),
+          sriRequest,
+        );
+      } catch (err) {
+        throw normalizeClientAbortError(err, sriRequest);
+      }
 
       setServerTimingHdr(sriRequest, "batch-routing", batchRoutingDuration);
 
@@ -623,13 +631,23 @@ const expressWrapper = (
           handleRequestDebugLog(result.status);
         });
       }
-    } catch (err) {
-      await applyHooks(
-        "errorHandler",
-        sriConfig.errorHandler || [],
-        (f) => f(sriRequest, err),
-        sriRequest,
-      );
+    } catch (errIn) {
+      const err = normalizeClientAbortError(errIn, sriRequest);
+      // A failing errorHandler hook must never prevent the db cleanup and the response
+      // below: log it and continue with the original error.
+      try {
+        await applyHooks(
+          "errorHandler",
+          sriConfig.errorHandler || [],
+          (f) => f(sriRequest, err),
+          sriRequest,
+        );
+      } catch (hookErr) {
+        error({
+          msg: "errorHandler hook failed; continuing with the original error.",
+          error: errorToLogObject(hookErr),
+        });
+      }
 
       // TODO: what with streaming errors
       if (t != null) {
@@ -644,10 +662,29 @@ const expressWrapper = (
       }
 
       if (resp.headersSent) {
-        error({
-          msg: "Error in streaming request after headers were sent; destroying stream.",
-          error: errorToLogObject(err),
-        });
+        if (err instanceof SriError && err.status === 499) {
+          debug("requests", "client aborted the streaming request; destroying stream.");
+        } else {
+          error({
+            msg: "Error in streaming request after headers were sent; destroying stream.",
+            error: errorToLogObject(err),
+          });
+          resp.write(
+            "\n\n\n____________________________ E R R O R (expressWrapper)____________________________________\n\n",
+          );
+          resp.write("Error in streaming request after headers were sent; destroying stream.\n");
+          resp.write(`Check the server logs for more details (reqId ${getReqId()}).\n`);
+          resp.write(
+            "\n___________________________________________________________________________________________\n",
+          );
+          // empty compression buffer so that the client actually receives the text
+          if (typeof (resp as any).flush === "function") {
+            (resp as any).flush();
+          }
+          // give the socket time to write, and break it so that the client sees
+          // that the response is incomplete (no proper chunked terminator)
+          setTimeout(() => resp.destroy(), 100);
+        }
         resp.on("drain", async () => {
           await resp.destroy();
           error("[drain event] Stream is destroyed.");
@@ -656,22 +693,6 @@ const expressWrapper = (
           await resp.destroy();
           error("[finish event] Stream is destroyed.");
         });
-        resp.write(
-          "\n\n\n____________________________ E R R O R (expressWrapper)____________________________________\n",
-        );
-        resp.write(err.toString());
-        resp.write(JSON.stringify(err, null, 2));
-        resp.write(
-          "\n___________________________________________________________________________________________\n",
-        );
-
-        // keep sending data until the buffer is full, which will trigger a drain event,
-        // at which point the stream will be destroyed instead of closing it gracefully
-        // (because we want tosignal to the user that something went wrong, even if a
-        // 200 OK header has already been sent)
-        while (resp.write("       ")) {
-          // do nothing besides writing some more
-        }
       } else if (err instanceof SriError || err?.__proto__?.constructor?.name === "SriError") {
         if (err.status > 0) {
           const reqId = getReqId();
@@ -1496,10 +1517,13 @@ async function configure(app: Application, sriConfig: TSriConfig): Promise<TSriS
                           sriRequest.setStatus(status);
                         }
                       }
-                    } catch (err) {
+                    } catch (errIn) {
+                      // a client abort while the hook consumed inStream arrives here as a plain
+                      // Error: turn it into a 499 before the generic conversion to 500
+                      const err = normalizeClientAbortError(errIn, sriRequest);
                       if (
                         err instanceof SriError ||
-                        err?.__proto__?.constructor?.name === "SriError"
+                        (err as any)?.__proto__?.constructor?.name === "SriError"
                       ) {
                         throw err;
                       } else {
@@ -1508,7 +1532,21 @@ async function configure(app: Application, sriConfig: TSriConfig): Promise<TSriS
                     }
                   }
 
-                  let keepAliveTimer: NodeJS.Timer | null = null;
+                  // Only a real client disconnect (reqCancelled, set on the HTTP abort / resp 'close')
+                  // is turned into a 499. inStream.destroyed/errored is NOT enough:
+                  // - pipeline() also destroys inStream when busboy or the handler fails
+                  //   (those errors must be preserved)
+                  // - a PassThrough is auto-destroyed after it ended successfully
+                  const inStreamAborted = () => sriRequest.reqCancelled === true;
+
+                  // The client may have aborted while transformRequest or beforeStreamingHandler
+                  // was awaited. Fail now, so expressWrapper's catch rolls back the transaction,
+                  // instead of starting a handler that waits for input that never comes.
+                  if (inStreamAborted()) {
+                    throw clientAbortedSriError();
+                  }
+
+                  let keepAliveTimer: ReturnType<typeof setInterval> | null = null;
                   let stream;
                   const streamEndEmitter = new EventEmitter();
                   const streamDonePromise = pEvent(streamEndEmitter, "done");
@@ -1558,12 +1596,123 @@ async function configure(app: Application, sriConfig: TSriConfig): Promise<TSriS
                   // Wait till busboy handler are in place (can be done in
                   // beforeStreamingHandler or streamingHandler) before piping request
                   // to busBoy (otherwise events might get lost).
-                  if (cr.busBoy && sriRequest.busBoy) {
-                    sriRequest.inStream.pipe(sriRequest.busBoy);
+                  const busBoyPipelinePromise =
+                    cr.busBoy && sriRequest.busBoy
+                      ? stream_promises.pipeline(sriRequest.inStream, sriRequest.busBoy)
+                      : Promise.resolve();
+                  let pipelineSettled = false;
+                  // may reject before allSettled below is reached: mark handled now,
+                  // the rejection is still reported via allSettled
+                  busBoyPipelinePromise
+                    .catch(() => {})
+                    .finally(() => {
+                      pipelineSettled = true;
+                    });
+
+                  // Cancel an unfinished parser as soon as the handler settles, otherwise the
+                  // pipeline keeps waiting for input (possibly forever if the client waits for
+                  // the response first), which blocks the response and keeps the transaction open.
+                  // Policy:
+                  // - handler rejected: its error is reported
+                  // - handler resolved early: the remaining input is ignored, and the pipeline
+                  //   error caused by this cancellation is NOT reported
+                  let parserCancelledAfterHandlerSuccess = false;
+
+                  // The remaining request body is never read after a cancel or parser error, so the
+                  // connection cannot be reused safely: close it once the response is done. Otherwise
+                  // Node keeps the keep-alive socket waiting for the rest of the body (until
+                  // requestTimeout), and a client/proxy reusing it stalls.
+                  // Idempotent; only closes when the request body was not fully read.
+                  let connectionMarkedNotReusable = false;
+                  const markConnectionNotReusable = () => {
+                    if (connectionMarkedNotReusable) {
+                      return;
+                    }
+                    const resp = sriRequest.outStream;
+                    if (!(resp instanceof ServerResponse)) {
+                      return;
+                    }
+                    const req = resp.req;
+                    if (!req || req.complete) {
+                      return; // body fully read: connection can be reused
+                    }
+                    connectionMarkedNotReusable = true;
+                    if (!resp.headersSent) {
+                      // Node then closes the socket itself after the response
+                      resp.setHeader("Connection", "close");
+                    }
+                    // headers are often already sent (JSON streaming): close explicitly
+                    const closeSocket = () => {
+                      if (!req.complete && req.socket && !req.socket.destroyed) {
+                        req.socket.end(); // flushes the response, then closes
+                      }
+                    };
+                    // the handler may already have ended the response itself (binaryStream):
+                    // 'finish' has then already fired, so clean up right away
+                    if (resp.writableFinished) {
+                      closeSocket();
+                    } else {
+                      resp.once("finish", closeSocket);
+                    }
+                  };
+
+                  // A parser that failed by itself (busboy destroyed itself, or the handler
+                  // destroyed it) also leaves the body unread.
+                  if (cr.busBoy) {
+                    busBoyPipelinePromise.catch(() => markConnectionNotReusable());
                   }
 
+                  const cancelUnfinishedParser = (reason: Error) => {
+                    const bb = sriRequest.busBoy;
+                    if (!cr.busBoy || !bb) {
+                      return false;
+                    }
+                    // independent of bb.destroyed: an errored parser leaves the body unread too
+                    markConnectionNotReusable();
+                    if (!bb.destroyed && !pipelineSettled) {
+                      bb.destroy(reason);
+                      return true;
+                    }
+                    return false;
+                  };
+
+                  streamingHandlerPromise.then(
+                    () => {
+                      parserCancelledAfterHandlerSuccess = cancelUnfinishedParser(
+                        new Error("streamingHandler finished before the upload was complete"),
+                      );
+                    },
+                    (handlerErr) => {
+                      cancelUnfinishedParser(
+                        handlerErr instanceof Error ? handlerErr : new Error(String(handlerErr)),
+                      );
+                    },
+                  );
+
                   try {
-                    await streamingHandlerPromise;
+                    // Wait for BOTH to settle: the transaction must not be rolled back / released
+                    // by expressWrapper before the handler has stopped using it.
+                    const [handlerResult, pipelineResult] = await Promise.allSettled([
+                      streamingHandlerPromise,
+                      busBoyPipelinePromise,
+                    ]);
+                    // Report real errors first, so a specific SriError (non-500) survives a
+                    // client disconnect. normalizeClientAbortError turns only generic errors
+                    // into a 499 when the client is gone.
+                    // The handler error is the most informative one, so it goes first.
+                    if (handlerResult.status === "rejected") {
+                      throw normalizeClientAbortError(handlerResult.reason, sriRequest);
+                    }
+                    if (
+                      pipelineResult.status === "rejected" &&
+                      !parserCancelledAfterHandlerSuccess
+                    ) {
+                      throw normalizeClientAbortError(pipelineResult.reason, sriRequest);
+                    }
+                    // no reportable error, but nobody receives the response anymore
+                    if (inStreamAborted()) {
+                      throw clientAbortedSriError();
+                    }
                   } finally {
                     if (keepAliveTimer !== null) {
                       clearInterval(keepAliveTimer);
@@ -1578,6 +1727,13 @@ async function configure(app: Application, sriConfig: TSriConfig): Promise<TSriS
 
                   // wait until stream is ended
                   await streamDonePromise;
+
+                  // The client may have disconnected while the response was still draining:
+                  // 'close' then resolves streamDonePromise, but the response never fully
+                  // arrived. Fail, so expressWrapper rolls back instead of committing.
+                  if (inStreamAborted()) {
+                    throw clientAbortedSriError();
+                  }
 
                   return { status: 200 };
                 },

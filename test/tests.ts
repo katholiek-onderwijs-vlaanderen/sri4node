@@ -101,6 +101,8 @@ describe("Sri4node PURE UNIT TESTS", () => {
   runTestIfNeeded("./common/test_requestContext.ts");
   runTestIfNeeded("./common/test_phaseSyncedSettle.ts");
   runTestIfNeeded("./common/test_logging.ts");
+  runTestIfNeeded("./common/test_streaming_abort.ts");
+  runTestIfNeeded("./common/test_normalizeClientAbortError.ts");
 });
 
 describe("Sri4node VALIDATION AT STARTUP TESTS", function () {
@@ -161,7 +163,11 @@ describe("Sri4node SERVER TESTS", function () {
 
     console.log("Stopping the server.");
     if (testContext.server) {
-      await testContext.server.close();
+      const server = testContext.server;
+      await new Promise<void>((resolve) => {
+        server.close(() => resolve());
+        server.closeAllConnections(); // Node >= 18.2: also close idle keep-alive sockets
+      });
     }
     await Promise.race([
       testContext.sriServerInstance?.close(),

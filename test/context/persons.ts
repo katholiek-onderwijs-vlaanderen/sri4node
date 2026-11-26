@@ -3,11 +3,13 @@ import pEvent from "p-event";
 import sleep from "await-sleep";
 import fs from "fs";
 import * as streamEqual from "stream-equal";
+import { randomBytes } from "crypto";
 
 import { TSriRequest } from "../../sri4node";
 
-import { TResourceDefinition } from "../../js/typeDefinitions";
+import { SriError, TResourceDefinition } from "../../js/typeDefinitions";
 import * as Sri4Node from "../../index";
+import { errorsSeenByHook, uploadFileArrived, streamingHandlerFinished } from "./sharedTestState";
 
 module.exports = function (sri4node: typeof Sri4Node) {
   const isHrefAPermalink = function (href) {
@@ -145,6 +147,9 @@ module.exports = function (sri4node: typeof Sri4Node) {
       throw new sriRequest.SriError({ status: 409, errors: [{ code: "key.not.unique" }] });
     }
   }
+
+  // outcome of the db work done by the handler AFTER busboy failed, per testId
+  const lateDbWorkResults = new Map<string, string>();
 
   const r: TResourceDefinition = {
     type: "/persons",
@@ -307,11 +312,16 @@ module.exports = function (sri4node: typeof Sri4Node) {
           }
           if (sriRequest.busBoy !== undefined) {
             sriRequest.busBoy.on("file", async (fieldname, file, info) => {
+              // busboy destroys the file stream with the abort error on an interrupted upload;
+              // without a listener that 'error' event would crash the process. The failure itself
+              // is reported via equalPromise and the busboy 'close'/'error' handling below.
+              file.on("error", () => {});
               const { filename, encoding, mimeType } = info;
               // busboy events are triggered by the incoming data on the socket, outside the request
               // (used in testLogging to check that the request id is still known here)
               sri4node.debug("mocha", `upStream received file ${filename}`);
-              console.log(
+              sri4node.debug(
+                "mocha",
                 `File [${fieldname}]: filename: ${filename}, encoding: ${encoding}, mimetype: ${mimeType}`,
               );
               if (filename === "test.jpg") {
@@ -320,6 +330,9 @@ module.exports = function (sri4node: typeof Sri4Node) {
                 }
                 const fileRead = fs.createReadStream("test/files/test.jpg");
                 const equalPromise = streamEqual.default(file, fileRead);
+                // an aborted upload rejects this promise while the handler already failed
+                // on busboy 'close': mark it handled to avoid an unhandled rejection
+                equalPromise.catch(() => {});
                 sriRequest.userData.attachmentsRcvd.push({ filename, equalPromise });
               } else if (filename === "test.pdf") {
                 if (mimeType !== "application/pdf") {
@@ -327,14 +340,20 @@ module.exports = function (sri4node: typeof Sri4Node) {
                 }
                 const fileRead = fs.createReadStream("test/files/test.pdf");
                 const equalPromise = streamEqual.default(file, fileRead);
+                equalPromise.catch(() => {});
                 sriRequest.userData.attachmentsRcvd.push({ filename, equalPromise });
               } else {
                 throw `Unexpected file received: ${filename}`;
               }
             });
-            // wait until busboy is done
+            // wait until busboy is done (pEvent rejects on 'error' by default)
             await pEvent(sriRequest.busBoy, "close");
-            console.log("busBoy is done");
+            // an aborted upload can close busboy without a complete body: fail explicitly,
+            // so sri4node rolls back the transaction
+            const busBoyError = (sriRequest.busBoy as { errored?: Error | null }).errored;
+            if (busBoyError) {
+              throw busBoyError;
+            }
           }
 
           if (sriRequest.userData.attachmentsRcvd.length !== 2) {
@@ -389,6 +408,266 @@ module.exports = function (sri4node: typeof Sri4Node) {
         },
         streamingHandler: async (_tx, _sriRequest, _stream) => {
           // do nothing
+        },
+      },
+      {
+        routePostfix: "/consume_body_in_before_streaming_handler",
+        httpMethods: ["POST"],
+        readOnly: true,
+        beforeStreamingHandler: async (_tx, sriRequest, _customMapping) => {
+          // consume the whole body: afterwards inStream is ended and auto-destroyed,
+          // which must NOT be treated as a client abort (499)
+          const chunks: Buffer[] = [];
+          for await (const chunk of sriRequest.inStream) {
+            chunks.push(Buffer.from(chunk));
+          }
+          sriRequest.userData.consumedBody = Buffer.concat(chunks).toString();
+          return { status: 200, headers: [] };
+        },
+        streamingHandler: async (_tx, sriRequest: TSriRequest, stream) => {
+          stream.push({
+            inStreamDestroyed: sriRequest.inStream.destroyed,
+            consumedBody: sriRequest.userData.consumedBody,
+          });
+          stream.push(null);
+        },
+      },
+      {
+        routePostfix: "/:key/upStreamSlowHandler",
+        httpMethods: ["POST"],
+        readOnly: false,
+        busBoy: true,
+        streamingHandler: async (tx, sriRequest: TSriRequest, _stream) => {
+          const testId = String(sriRequest.query?.testId ?? "unknown");
+          sriRequest.busBoy?.on("file", (_fieldname, file) => {
+            file.on("error", () => {}); // aborted upload destroys the file stream
+            file.resume();
+          });
+          try {
+            await pEvent(sriRequest.busBoy!, "close");
+          } catch (err) {
+            // keep using the transaction for a while after busboy failed: sri4node must
+            // not roll back / release it before this handler has settled
+            await sleep(300);
+            try {
+              await tx.one("SELECT 1 AS x");
+              lateDbWorkResults.set(testId, "ok");
+            } catch (dbErr) {
+              lateDbWorkResults.set(testId, `failed: ${(dbErr as Error).message}`);
+            }
+            throw err;
+          }
+        },
+      },
+      {
+        routePostfix: "/late_db_work_result/:testId",
+        httpMethods: ["GET"],
+        readOnly: true,
+        handler: async (_tx, sriRequest: TSriRequest) => ({
+          status: 200,
+          body: { result: lateDbWorkResults.get(sriRequest.params.testId) ?? null },
+        }),
+      },
+      {
+        routePostfix: "/:key/upStreamRejectFile",
+        httpMethods: ["POST"],
+        readOnly: true,
+        busBoy: true,
+        binaryStream: true, // headers not sent yet, so the real error status reaches the client
+        streamingHandler: async (_tx, sriRequest: TSriRequest, _stream) => {
+          sriRequest.busBoy?.on("file", (_fieldname, file) => {
+            file.on("error", () => {});
+            file.resume();
+            // application error while the input has NOT ended yet: pipeline() will also
+            // destroy inStream with this error, which must not be mistaken for a client abort
+            sriRequest.busBoy?.destroy(
+              new SriError({
+                status: 413,
+                errors: [{ code: "file.rejected", msg: "file rejected for testing" }],
+              }) as unknown as Error,
+            );
+          });
+          await pEvent(sriRequest.busBoy!, "close");
+          if (sriRequest.busBoy?.errored) {
+            throw sriRequest.busBoy.errored;
+          }
+        },
+      },
+      {
+        routePostfix: "/:key/upStreamHandlerThrows",
+        httpMethods: ["POST"],
+        readOnly: false,
+        busBoy: true,
+        binaryStream: true, // headers not sent yet, so the real status reaches the client
+        streamingHandler: async (_tx, sriRequest: TSriRequest, _stream) => {
+          sriRequest.busBoy?.on("file", (_fieldname, file) => {
+            file.on("error", () => {});
+            file.resume();
+          });
+          // wait until the first file arrives, then fail WITHOUT touching busboy
+          await pEvent(sriRequest.busBoy!, "file");
+          throw new SriError({
+            status: 422,
+            errors: [{ code: "handler.failed", msg: "handler failed for testing" }],
+          });
+        },
+      },
+      {
+        routePostfix: "/consume_body_aborted",
+        httpMethods: ["POST"],
+        readOnly: true,
+        beforeStreamingHandler: async (_tx, sriRequest: TSriRequest, _customMapping) => {
+          // consumes the body: a client abort surfaces here first, as a plain Error
+          for await (const _chunk of sriRequest.inStream) {
+            // discard
+          }
+          return { status: 200, headers: [] };
+        },
+        streamingHandler: async (_tx, _sriRequest: TSriRequest, stream) => {
+          stream.push(null);
+        },
+      },
+      {
+        routePostfix: "/consume_body_aborted_transform",
+        httpMethods: ["POST"],
+        readOnly: true,
+        // the body is consumed in transformRequest (see test/context.ts)
+        streamingHandler: async (_tx, _sriRequest: TSriRequest, stream) => {
+          stream.push(null);
+        },
+      },
+      {
+        routePostfix: "/:key/upStreamHandlerResolvesEarly",
+        httpMethods: ["POST"],
+        readOnly: false,
+        busBoy: true,
+        streamingHandler: async (_tx, sriRequest: TSriRequest, stream) => {
+          sriRequest.busBoy?.on("file", (_fieldname, file) => {
+            file.on("error", () => {}); // file stream is destroyed when the parser is cancelled
+            file.resume();
+          });
+          // done as soon as the first file starts: do NOT wait for the rest of the upload
+          await pEvent(sriRequest.busBoy!, "file");
+          stream.push({ result: "accepted" });
+        },
+      },
+      {
+        routePostfix: "/:key/upStreamThrowsAfterDisconnect",
+        httpMethods: ["POST"],
+        readOnly: false,
+        busBoy: true,
+        streamingHandler: async (_tx, sriRequest: TSriRequest, _stream) => {
+          sriRequest.busBoy?.on("file", (_fieldname, file) => {
+            file.on("error", () => {});
+            file.resume();
+          });
+          // the client disconnects mid-upload, so this rejects
+          await pEvent(sriRequest.busBoy!, "close").catch(() => {});
+          // a specific application error that must survive the disconnect
+          throw new SriError({
+            status: 422,
+            errors: [{ code: "handler.failed.after.disconnect", msg: "for testing" }],
+          });
+        },
+      },
+      {
+        routePostfix: "/error_seen_by_hook/:testId",
+        httpMethods: ["GET"],
+        readOnly: true,
+        handler: async (_tx, sriRequest: TSriRequest) => ({
+          status: 200,
+          body: { error: errorsSeenByHook.get(sriRequest.params.testId) ?? null },
+        }),
+      },
+      {
+        routePostfix: "/:key/upStreamSignalled",
+        httpMethods: ["POST"],
+        readOnly: false,
+        busBoy: true,
+        streamingHandler: async (_tx, sriRequest: TSriRequest, stream) => {
+          const testId = sriRequest.query.testId;
+          sriRequest.busBoy?.on("file", (_fieldname, file) => {
+            file.on("error", () => {}); // destroyed on client abort
+            file.resume();
+            uploadFileArrived.emit("arrived", testId);
+          });
+          // keep the transaction in use until the upload ends or is aborted
+          await pEvent(sriRequest.busBoy!, "close").catch(() => {});
+          stream.push("OK");
+        },
+      },
+      {
+        routePostfix: "/:key/upStreamDbErrorAfterDisconnect",
+        httpMethods: ["POST"],
+        readOnly: false,
+        busBoy: true,
+        streamingHandler: async (tx, sriRequest: TSriRequest, _stream) => {
+          sriRequest.busBoy?.on("file", (_fieldname, file) => {
+            file.on("error", () => {});
+            file.resume();
+          });
+          await pEvent(sriRequest.busBoy!, "close").catch(() => {});
+          // unrelated failure after the client disconnected: must NOT become a 499
+          await tx.none("SELECT * FROM table_that_does_not_exist");
+        },
+      },
+      {
+        routePostfix: "/:key/upStreamBinaryEndsResponseEarly",
+        httpMethods: ["POST"],
+        readOnly: false,
+        busBoy: true,
+        binaryStream: true,
+        beforeStreamingHandler: async (_tx, _sriRequest, _customMapping) => ({
+          status: 200,
+          headers: [["Content-Type", "text/plain"]],
+        }),
+        streamingHandler: async (_tx, sriRequest: TSriRequest, stream) => {
+          sriRequest.busBoy?.on("file", (_fieldname, file) => {
+            file.on("error", () => {}); // destroyed when the parser is cancelled
+            file.resume();
+          });
+          // done as soon as the first file starts: do NOT wait for the rest of the upload
+          await pEvent(sriRequest.busBoy!, "file");
+          // end the response ourselves and wait until it is fully written,
+          // so 'finish' has fired BEFORE sri4node cancels the parser
+          stream.end("OK");
+          await pEvent(stream, "finish");
+        },
+      },
+      {
+        routePostfix: "/:key/upStreamParserErrorsItself",
+        httpMethods: ["POST"],
+        readOnly: false,
+        busBoy: true,
+        binaryStream: true,
+        streamingHandler: async (_tx, sriRequest: TSriRequest, _stream) => {
+          const bb = sriRequest.busBoy!;
+          bb.on("file", (_fieldname, file) => {
+            file.on("error", () => {});
+            file.resume();
+          });
+          await pEvent(bb, "file");
+          const err = new SriError({
+            status: 413,
+            errors: [{ code: "upload.rejected", msg: "for testing" }],
+          });
+          // the parser is already destroyed BEFORE the handler rejects
+          bb.destroy(err);
+          throw err;
+        },
+      },
+      {
+        routePostfix: "/downStreamLargeWrite",
+        httpMethods: ["POST"],
+        readOnly: false, // write transaction: must be rolled back on a disconnect
+        streamingHandler: async (_tx, sriRequest: TSriRequest, stream) => {
+          // far more than the socket buffers can hold: the response is still draining
+          // after the handler returned, as long as the client does not read
+          const chunk = randomBytes(32 * 1024).toString("hex"); // ~64KB, not compressible
+          for (let i = 0; i < 300; i++) {
+            stream.push({ i, data: chunk }); // ~19MB in total
+          }
+          streamingHandlerFinished.emit("finished", sriRequest.query.testId);
         },
       },
     ],

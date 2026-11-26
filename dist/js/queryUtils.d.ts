@@ -1,4 +1,3 @@
-/// <reference types="node" />
 import { TPreparedSql, TResourceDefinition } from "./typeDefinitions";
 import { defaultFilter } from "./defaultFilter";
 import { IDatabase } from "pg-promise";

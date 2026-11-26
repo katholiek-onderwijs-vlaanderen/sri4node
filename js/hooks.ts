@@ -1,5 +1,12 @@
 import pMap from "p-map";
-import { errorAsCode, debug, setServerTimingHdr, error, errorToLogObject } from "./common";
+import {
+  errorAsCode,
+  debug,
+  setServerTimingHdr,
+  error,
+  errorToLogObject,
+  normalizeClientAbortError,
+} from "./common";
 import { SriError, TSriRequest } from "./typeDefinitions";
 
 async function applyHooks(
@@ -43,7 +50,10 @@ async function applyHooks(
         },
         { concurrency: 1 },
       );
-    } catch (err) {
+    } catch (errIn) {
+      // a client abort while a hook consumed inStream arrives as a plain Error:
+      // turn it into a 499 before it is logged / converted to a 500
+      const err = normalizeClientAbortError(errIn, sriRequest);
       if (err instanceof SriError || err?.__proto__?.constructor?.name === "SriError") {
         throw err;
       } else {

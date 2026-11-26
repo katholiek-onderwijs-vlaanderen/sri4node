@@ -58,6 +58,7 @@ var import_events4 = __toESM(require("events"));
 var import_p_event4 = __toESM(require("p-event"));
 var import_shortid = __toESM(require("shortid"));
 var import_crypto3 = require("crypto");
+var stream_promises = __toESM(require("stream/promises"));
 
 // js/common.ts
 var import_url = require("url");
@@ -244,6 +245,34 @@ function initializeConsoleProxy() {
 // js/common.ts
 var pgp;
 var logBuffer = {};
+var CLIENT_ABORTED_MSG = "client aborted the request";
+var CLIENT_ABORT_MARKER = /* @__PURE__ */ Symbol.for("sri4node.clientAbortError");
+function createClientAbortError() {
+  const err = new Error(CLIENT_ABORTED_MSG);
+  Object.defineProperty(err, CLIENT_ABORT_MARKER, { value: true });
+  return err;
+}
+function isClientAbortError(err) {
+  const seen = /* @__PURE__ */ new Set();
+  let current = err;
+  while (current !== null && typeof current === "object" && !seen.has(current)) {
+    if (current[CLIENT_ABORT_MARKER] === true) {
+      return true;
+    }
+    seen.add(current);
+    current = current.cause;
+  }
+  return false;
+}
+function clientAbortedSriError() {
+  return new SriError({
+    status: 499,
+    errors: [{ code: "client.aborted.request", msg: CLIENT_ABORTED_MSG }]
+  });
+}
+function normalizeClientAbortError(err, _sriRequest) {
+  return isClientAbortError(err) ? clientAbortedSriError() : err;
+}
 function hrtimeToMilliseconds([seconds, nanoseconds]) {
   return seconds * 1e3 + nanoseconds / 1e6;
 }
@@ -1090,6 +1119,15 @@ function generateSriRequest(expressRequest = void 0, expressResponse = void 0, b
         emitClose: true
       });
       generatedSriRequest.inStream = expressRequest.pipe(inStream);
+      inStream.on("error", (err) => {
+        debug("requests", `streaming request input failed: ${err.message}`);
+      });
+      expressRequest.on("close", () => {
+        if (!expressRequest.complete && !inStream.destroyed) {
+          generatedSriRequest.reqCancelled = true;
+          inStream.destroy(createClientAbortError());
+        }
+      });
       generatedSriRequest.outStream = outStream.pipe(expressResponse);
       generatedSriRequest.setHeader = (k, v) => expressResponse.set(k, v);
       generatedSriRequest.setStatus = (s) => expressResponse.status(s);
@@ -1197,7 +1235,8 @@ async function applyHooks(type, functions, applyFun, sriRequest) {
         },
         { concurrency: 1 }
       );
-    } catch (err) {
+    } catch (errIn) {
+      const err = normalizeClientAbortError(errIn, sriRequest);
       if (err instanceof SriError || err?.__proto__?.constructor?.name === "SriError") {
         throw err;
       } else {
@@ -4766,12 +4805,16 @@ var expressWrapper = (func, sriConfig, mapping, isStreamingRequest, isBatchReque
       t = null;
       return;
     }
-    await applyHooks(
-      "transform request",
-      sriConfig.transformRequest || [],
-      (f) => f(req, sriRequest, t),
-      sriRequest
-    );
+    try {
+      await applyHooks(
+        "transform request",
+        sriConfig.transformRequest,
+        (func2) => func2(req, sriRequest, t),
+        sriRequest
+      );
+    } catch (err) {
+      throw normalizeClientAbortError(err, sriRequest);
+    }
     setServerTimingHdr(sriRequest, "batch-routing", batchRoutingDuration);
     const result = await handleRequest(sriRequest, func, mapping);
     const terminateDb = async (error1, readOnly1) => {
@@ -4848,13 +4891,21 @@ var expressWrapper = (func, sriConfig, mapping, isStreamingRequest, isBatchReque
         handleRequestDebugLog(result.status);
       });
     }
-  } catch (err) {
-    await applyHooks(
-      "errorHandler",
-      sriConfig.errorHandler || [],
-      (f) => f(sriRequest, err),
-      sriRequest
-    );
+  } catch (errIn) {
+    const err = normalizeClientAbortError(errIn, sriRequest);
+    try {
+      await applyHooks(
+        "errorHandler",
+        sriConfig.errorHandler || [],
+        (f) => f(sriRequest, err),
+        sriRequest
+      );
+    } catch (hookErr) {
+      error({
+        msg: "errorHandler hook failed; continuing with the original error.",
+        error: errorToLogObject(hookErr)
+      });
+    }
     if (t != null) {
       if (readOnly === true) {
         debug("db", "++ Exception caught. Closing database task. ++");
@@ -4865,10 +4916,27 @@ var expressWrapper = (func, sriConfig, mapping, isStreamingRequest, isBatchReque
       }
     }
     if (resp.headersSent) {
-      error({
-        msg: "Error in streaming request after headers were sent; destroying stream.",
-        error: errorToLogObject(err)
-      });
+      if (err instanceof SriError && err.status === 499) {
+        debug("requests", "client aborted the streaming request; destroying stream.");
+      } else {
+        error({
+          msg: "Error in streaming request after headers were sent; destroying stream.",
+          error: errorToLogObject(err)
+        });
+        resp.write(
+          "\n\n\n____________________________ E R R O R (expressWrapper)____________________________________\n\n"
+        );
+        resp.write("Error in streaming request after headers were sent; destroying stream.\n");
+        resp.write(`Check the server logs for more details (reqId ${getReqId()}).
+`);
+        resp.write(
+          "\n___________________________________________________________________________________________\n"
+        );
+        if (typeof resp.flush === "function") {
+          resp.flush();
+        }
+        setTimeout(() => resp.destroy(), 100);
+      }
       resp.on("drain", async () => {
         await resp.destroy();
         error("[drain event] Stream is destroyed.");
@@ -4877,16 +4945,6 @@ var expressWrapper = (func, sriConfig, mapping, isStreamingRequest, isBatchReque
         await resp.destroy();
         error("[finish event] Stream is destroyed.");
       });
-      resp.write(
-        "\n\n\n____________________________ E R R O R (expressWrapper)____________________________________\n"
-      );
-      resp.write(err.toString());
-      resp.write(JSON.stringify(err, null, 2));
-      resp.write(
-        "\n___________________________________________________________________________________________\n"
-      );
-      while (resp.write("       ")) {
-      }
     } else if (err instanceof SriError || err?.__proto__?.constructor?.name === "SriError") {
       if (err.status > 0) {
         const reqId = getReqId();
@@ -5534,13 +5592,18 @@ async function configure(app, sriConfig) {
                           sriRequest.setStatus(status);
                         }
                       }
-                    } catch (err) {
+                    } catch (errIn) {
+                      const err = normalizeClientAbortError(errIn, sriRequest);
                       if (err instanceof SriError || err?.__proto__?.constructor?.name === "SriError") {
                         throw err;
                       } else {
                         throw new SriError({ status: 500, errors: [`${util3.format(err)}`] });
                       }
                     }
+                  }
+                  const inStreamAborted = () => sriRequest.reqCancelled === true;
+                  if (inStreamAborted()) {
+                    throw clientAbortedSriError();
                   }
                   let keepAliveTimer = null;
                   let stream2;
@@ -5574,11 +5637,82 @@ async function configure(app, sriConfig) {
                     stream2,
                     global.sriInternalUtils
                   );
-                  if (cr.busBoy && sriRequest.busBoy) {
-                    sriRequest.inStream.pipe(sriRequest.busBoy);
+                  const busBoyPipelinePromise = cr.busBoy && sriRequest.busBoy ? stream_promises.pipeline(sriRequest.inStream, sriRequest.busBoy) : Promise.resolve();
+                  let pipelineSettled = false;
+                  busBoyPipelinePromise.catch(() => {
+                  }).finally(() => {
+                    pipelineSettled = true;
+                  });
+                  let parserCancelledAfterHandlerSuccess = false;
+                  let connectionMarkedNotReusable = false;
+                  const markConnectionNotReusable = () => {
+                    if (connectionMarkedNotReusable) {
+                      return;
+                    }
+                    const resp = sriRequest.outStream;
+                    if (!(resp instanceof import_http.ServerResponse)) {
+                      return;
+                    }
+                    const req = resp.req;
+                    if (!req || req.complete) {
+                      return;
+                    }
+                    connectionMarkedNotReusable = true;
+                    if (!resp.headersSent) {
+                      resp.setHeader("Connection", "close");
+                    }
+                    const closeSocket = () => {
+                      if (!req.complete && req.socket && !req.socket.destroyed) {
+                        req.socket.end();
+                      }
+                    };
+                    if (resp.writableFinished) {
+                      closeSocket();
+                    } else {
+                      resp.once("finish", closeSocket);
+                    }
+                  };
+                  if (cr.busBoy) {
+                    busBoyPipelinePromise.catch(() => markConnectionNotReusable());
                   }
+                  const cancelUnfinishedParser = (reason) => {
+                    const bb = sriRequest.busBoy;
+                    if (!cr.busBoy || !bb) {
+                      return false;
+                    }
+                    markConnectionNotReusable();
+                    if (!bb.destroyed && !pipelineSettled) {
+                      bb.destroy(reason);
+                      return true;
+                    }
+                    return false;
+                  };
+                  streamingHandlerPromise.then(
+                    () => {
+                      parserCancelledAfterHandlerSuccess = cancelUnfinishedParser(
+                        new Error("streamingHandler finished before the upload was complete")
+                      );
+                    },
+                    (handlerErr) => {
+                      cancelUnfinishedParser(
+                        handlerErr instanceof Error ? handlerErr : new Error(String(handlerErr))
+                      );
+                    }
+                  );
                   try {
-                    await streamingHandlerPromise;
+                    const [handlerResult, pipelineResult] = await Promise.allSettled([
+                      streamingHandlerPromise,
+                      busBoyPipelinePromise
+                    ]);
+                    if (handlerResult.status === "rejected") {
+                      throw normalizeClientAbortError(handlerResult.reason, sriRequest);
+                    }
+                    if (pipelineResult.status === "rejected" && !parserCancelledAfterHandlerSuccess) {
+                      throw normalizeClientAbortError(pipelineResult.reason, sriRequest);
+                    }
+                    if (inStreamAborted()) {
+                      throw clientAbortedSriError();
+                    }
                   } finally {
                     if (keepAliveTimer !== null) {
                       clearInterval(keepAliveTimer);
@@ -5590,6 +5724,9 @@ async function configure(app, sriConfig) {
                     stream2.push(null);
                   }
                   await streamDonePromise;
+                  if (inStreamAborted()) {
+                    throw clientAbortedSriError();
+                  }
                   return { status: 200 };
                 },
                 config: resolvedSriConfig,

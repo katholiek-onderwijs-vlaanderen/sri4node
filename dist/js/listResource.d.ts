@@ -1,4 +1,3 @@
-/// <reference types="node" />
 import { TResourceDefinition, TSriRequest, TPreparedSql } from "./typeDefinitions";
 import { IDatabase } from "pg-promise";
 import { ParsedUrlQuery } from "querystring";
