@@ -9,6 +9,32 @@ cfr. [keepachangelog.com](https://keepachangelog.com/en/1.1.0/)
 - `Fixed` for any bug fixes.
 - `Security` in case of vulnerabilities.
 
+## version 2.3.50 (26-11-2026)
+
+### Added
+
+- README: new section "Handling interrupted uploads", describing how a busBoy `streamingHandler` should handle an aborted upload (an `'error'` listener on every file stream, waiting for busBoy in a way that also rejects, no unhandled per-file promises)
+
+### Changed
+
+- streaming requests: a client abort is now propagated to `sriRequest.inStream`, which is destroyed with an error (`client aborted the request`) instead of consumers waiting forever for `'end'`; busBoy passes this error on to the file stream being read at that moment
+- a client abort is reported as an `SriError` with status 499 (`client.aborted.request`, nginx convention 'client closed request') instead of a 500, also when the abort happens while a `transformRequest` or `beforeStreamingHandler` hook consumes `inStream` (the abort error is recognised across bundles/versions, also when wrapped via `cause`); other errors (database, application, parser, any `SriError`) are kept unchanged, even when the client has disconnected
+- streaming requests: when an error occurs after the headers were sent, the response no longer contains the error details (`err.toString()` and the JSON of the error), only a generic message with the request id; the socket is then broken so the client sees the response is incomplete (also works when compression is used)
+- a failing `errorHandler` hook is logged and no longer prevents the database cleanup and the error response
+- dev: upgraded `typescript` to 5.9 and `@types/node` to 26 (tsconfig `module` is now `NodeNext`)
+
+### Fixed
+
+- streaming requests: the transaction is only rolled back / released after both the `streamingHandler` and the busBoy parsing have settled (before, it could be cleaned up while the handler was still using it)
+- streaming requests: when the client aborts while `transformRequest` or `beforeStreamingHandler` is awaited, the request fails right away (transaction rolled back) instead of starting a handler that waits for input that never comes
+- streaming requests: hooks that consumed the full request body no longer break the request
+- busBoy: when the `streamingHandler` rejects, unfinished busBoy parsing is cancelled (it could keep waiting for input forever, blocking the response and keeping the transaction open)
+- busBoy: when the `streamingHandler` finishes successfully before the upload is complete, the remaining input is ignored instead of blocking the response finalization
+- busBoy: parser and application errors are preserved (and no longer replaced) when `inStream` is destroyed
+- busBoy: when the request body was not fully read (cancelled or errored upload), the keep-alive connection is closed after the response, so a client or proxy reusing it does not stall until `requestTimeout`; this also works when the response was already finished
+- a client disconnect while the response was still draining no longer commits the write transaction (it is rolled back)
+- an abort before the streaming handler has attached its listeners no longer crashes the process with an unhandled `'error'` event
+
 ## version 2.3.49 (18-11-2026)
 
 ### Changed
