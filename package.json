@@ -62,7 +62,7 @@
     "pug": "^3.0.0",
     "route-parser": "0.0.5",
     "shortid": "^2.2.15",
-    "uuid": "8.1.0"
+    "uuid": "14.0.0"
   },
   "devDependencies": {
     "@types/body-parser": "^1.19.2",
