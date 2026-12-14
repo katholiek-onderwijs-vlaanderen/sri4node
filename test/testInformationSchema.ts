@@ -1,5 +1,6 @@
 import assert from "assert";
-import { debug } from "../js/common";
+import _ from "lodash";
+import { debug, tableFromMapping } from "../js/common";
 import { informationSchema } from "../js/informationSchema";
 
 import * as context from "./context";
@@ -16,6 +17,53 @@ module.exports = function (testContext: { sriServerInstance: null | TSriServerIn
       const { type } = is["/communities"].zipcode;
       debug("mocha", `type : ${type}`);
       assert.equal(type, "text");
+    });
+
+    it("should correctly show the element type of array columns", async () => {
+      const configuration = context.getConfiguration();
+      const is = await informationSchema(
+        (testContext.sriServerInstance as TSriServerInstance).db,
+        configuration,
+      );
+      const { texts, publications, numbers } = is["/alldatatypes"];
+      assert.deepEqual(texts, { type: "ARRAY", element_type: "text" });
+      assert.deepEqual(publications, {
+        type: "ARRAY",
+        element_type: "timestamp with time zone",
+      });
+      assert.deepEqual(numbers, { type: "ARRAY", element_type: "numeric" });
+    });
+
+    it("should return the same as information_schema.element_types for every column", async () => {
+      const { db } = testContext.sriServerInstance as TSriServerInstance;
+      const configuration = context.getConfiguration();
+      const is = await informationSchema(db, configuration);
+
+      // the query that was used before (slow on databases with a large catalog)
+      const schema = configuration.databaseConnectionParameters.schema as string;
+      const tableNames = _.uniq(configuration.resources.map((m) => tableFromMapping(m)));
+      const rows: Array<Record<string, string>> = await db.any(
+        `SELECT c.table_name, c.column_name, c.data_type, e.data_type AS element_type
+           FROM information_schema.columns c
+           LEFT JOIN information_schema.element_types e
+             ON ((c.table_catalog, c.table_schema, c.table_name, 'TABLE', c.dtd_identifier)
+                = (e.object_catalog, e.object_schema, e.object_name, e.object_type, e.collection_type_identifier))
+          WHERE c.table_schema = $1 AND c.table_name IN ($2:csv)`,
+        [schema, tableNames],
+      );
+      const rowsByTable = _.groupBy(rows, (r) => r.table_name);
+
+      configuration.resources
+        .filter((mapping) => !mapping.onlyCustom)
+        .forEach((mapping) => {
+          const expected = Object.fromEntries(
+            rowsByTable[tableFromMapping(mapping)].map((r) => [
+              r.column_name,
+              { type: r.data_type, element_type: r.element_type },
+            ]),
+          );
+          assert.deepEqual(is[mapping.type], expected, `mismatch for ${mapping.type}`);
+        });
     });
   });
 };

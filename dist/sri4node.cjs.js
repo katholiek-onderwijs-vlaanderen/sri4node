@@ -2793,10 +2793,20 @@ async function informationSchema(db, sriConfig) {
     return {};
   }
   query.sql(
-    `SELECT c.table_name, c.column_name, c.data_type, e.data_type AS element_type from information_schema.columns c
-          LEFT JOIN information_schema.element_types e
-            ON ((c.table_catalog, c.table_schema, c.table_name, 'TABLE', c.dtd_identifier)
-                      = (e.object_catalog, e.object_schema, e.object_name, e.object_type, e.collection_type_identifier))
+    `SELECT c.table_name, c.column_name, c.data_type,
+          (SELECT CASE WHEN etn.nspname = 'pg_catalog' THEN format_type(et.oid, NULL) ELSE 'USER-DEFINED' END
+             FROM pg_catalog.pg_namespace n
+             JOIN pg_catalog.pg_class cl ON cl.relnamespace = n.oid
+             JOIN pg_catalog.pg_attribute a ON a.attrelid = cl.oid
+             JOIN pg_catalog.pg_type at ON at.oid = a.atttypid
+             JOIN pg_catalog.pg_type et ON et.oid = at.typelem
+             JOIN pg_catalog.pg_namespace etn ON etn.oid = et.typnamespace
+            WHERE n.nspname = c.table_schema
+              AND cl.relname = c.table_name
+              AND a.attnum = c.dtd_identifier::integer
+              AND at.typelem <> 0 AND at.typlen = -1
+          ) AS element_type
+          FROM information_schema.columns c
           WHERE table_schema = `
   ).param(schemaParam).sql(` AND`).valueIn("c.table_name", tableNames);
   const rowsByTable = import_lodash3.default.groupBy(await pgExec(db, query), (r) => r.table_name);

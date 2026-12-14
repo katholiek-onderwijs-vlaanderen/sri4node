@@ -9,6 +9,12 @@ cfr. [keepachangelog.com](https://keepachangelog.com/en/1.1.0/)
 - `Fixed` for any bug fixes.
 - `Security` in case of vulnerabilities.
 
+## [Unreleased]
+
+### Fixed
+
+- startup: the information schema query (column types of all resources) no longer joins `information_schema.element_types`, but looks up the element type of array columns in `pg_catalog` directly (same result). On a database with a large catalog the old query took 18s+ (more than 60s under load), so a server with a `statement_timeout` of 60s failed to start (`SRI4NODE INITIALIZATION ERROR: canceling statement due to statement timeout`); the new query takes a few ms.
+
 ## version 2.3.50 (26-11-2026)
 
 ### Added
