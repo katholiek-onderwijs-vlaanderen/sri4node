@@ -97,6 +97,9 @@ CREATE TABLE "jsonb" (
     "$$meta.created" timestamp with time zone not null default current_timestamp
 );
 
+-- a user-defined type (enum) to check that filtering and updating such columns works
+CREATE TYPE "operationenum" AS ENUM ('CREATE', 'UPDATE', 'DELETE');
+
 CREATE TABLE "alldatatypes" (
     "key" uuid unique,
     "id" numeric,
@@ -118,6 +121,8 @@ CREATE TABLE "alldatatypes" (
     "numberbigserial" bigserial,
     "textvarchar" varchar,
     "textchar" char(64),
+    "textenum" operationenum,
+    "textenums" operationenum[],
     "$$meta.deleted" boolean default false,
     "$$meta.modified" timestamp with time zone not null default current_timestamp,
     "$$meta.created" timestamp with time zone not null default current_timestamp,

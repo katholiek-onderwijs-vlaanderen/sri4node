@@ -2267,6 +2267,7 @@ function filterNumericOrTimestamp(select, filter, value2, _mapping, baseType, _f
 }
 function filterArray(select, filter, value2, _mapping, _baseType, field) {
   const values = value2.split(",");
+  const arrayCast = field.user_defined_type ?? `${field.element_type}[]`;
   if (values.length > 0) {
     if (filter.postfix === "Not") {
       select.sql(" AND NOT (");
@@ -2274,11 +2275,11 @@ function filterArray(select, filter, value2, _mapping, _baseType, field) {
       select.sql(" AND (");
     }
     if (filter.operator === "Overlaps") {
-      select.sql("ARRAY[").array(values).sql(`]::${field.element_type}[] && "${filter.key}"`);
+      select.sql("ARRAY[").array(values).sql(`]::${arrayCast} && "${filter.key}"`);
     } else if (filter.operator === "Contains" || filter.operator === "In") {
-      select.sql("ARRAY[").array(values).sql(`]::${field.element_type}[] <@ "${filter.key}"`);
+      select.sql("ARRAY[").array(values).sql(`]::${arrayCast} <@ "${filter.key}"`);
     } else if (filter.operator === void 0) {
-      select.sql("( ARRAY[").array(values).sql(`]::${field.element_type}[] <@ "${filter.key}"`).sql("AND ARRAY[").array(values).sql(`]::${field.element_type}[] @> "${filter.key}" )`);
+      select.sql("( ARRAY[").array(values).sql(`]::${arrayCast} <@ "${filter.key}"`).sql("AND ARRAY[").array(values).sql(`]::${arrayCast} @> "${filter.key}" )`);
     } else {
       throw new SriError({
         status: 400,
@@ -2446,7 +2447,8 @@ function getFieldBaseType(fieldType) {
   if (type === "boolean") {
     return "boolean";
   }
-  if (type === "text" || type === "varchar" || type === "character varying" || type === "char" || type === "character" || type === "uuid") {
+  if (type === "text" || type === "varchar" || type === "character varying" || type === "char" || type === "character" || type === "uuid" || // user-defined types (e.g. enums): filterString always compares the column as ::text
+  type === "user-defined") {
     return "text";
   }
   if (type === "numeric" || type === "integer" || type === "bigint" || type === "smallint" || type === "decimal" || type === "real" || type === "double precision" || type === "smallserial" || type === "serial" || type === "bigserial") {
@@ -2794,6 +2796,9 @@ async function informationSchema(db, sriConfig) {
   }
   query.sql(
     `SELECT c.table_name, c.column_name, c.data_type,
+          CASE WHEN c.data_type = 'USER-DEFINED' OR (c.data_type = 'ARRAY' AND c.udt_schema <> 'pg_catalog')
+            THEN quote_ident(c.udt_schema) || '.' || quote_ident(c.udt_name)
+          END AS user_defined_type,
           (SELECT CASE WHEN etn.nspname = 'pg_catalog' THEN format_type(et.oid, NULL) ELSE 'USER-DEFINED' END
              FROM pg_catalog.pg_namespace n
              JOIN pg_catalog.pg_class cl ON cl.relnamespace = n.oid
@@ -2817,7 +2822,11 @@ async function informationSchema(db, sriConfig) {
         Object.fromEntries(
           rowsByTable[tableFromMapping(mapping)].map((c) => [
             c.column_name,
-            { type: c.data_type, element_type: c.element_type }
+            {
+              type: c.data_type,
+              element_type: c.element_type,
+              ...c.user_defined_type ? { user_defined_type: c.user_defined_type } : {}
+            }
           ])
         )
       ];
@@ -5176,7 +5185,10 @@ async function configure(app, sriConfig) {
         }
         const cType = resolvedSriConfig.informationSchema[type][cname].type;
         const cElementType = resolvedSriConfig.informationSchema[type][cname].element_type;
-        if (cType !== "text") {
+        const cUserDefinedType = resolvedSriConfig.informationSchema[type][cname].user_defined_type;
+        if (cUserDefinedType) {
+          cConf.cast = cUserDefinedType;
+        } else if (cType !== "text") {
           if (cType === "ARRAY") {
             cConf.cast = `${cElementType}[]`;
           } else {
@@ -5198,7 +5210,13 @@ async function configure(app, sriConfig) {
           (cname) => !cname.startsWith("$$meta.")
         );
         const ret = {};
-        ret.insert = new pgp2.helpers.ColumnSet(columns, { table });
+        ret.insert = new pgp2.helpers.ColumnSet(
+          columns.map((cname) => {
+            const userDefinedType = resolvedSriConfig.informationSchema[type][cname]?.user_defined_type;
+            return userDefinedType ? new pgp2.helpers.Column({ name: cname, cast: userDefinedType }) : cname;
+          }),
+          { table }
+        );
         const dummyUpdateRow = transformObjectToRow({}, resource2, false);
         ret.update = generatePgColumnSet(
           [.../* @__PURE__ */ new Set(["key", "$$meta.modified", ...Object.keys(dummyUpdateRow)])],

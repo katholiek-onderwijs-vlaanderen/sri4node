@@ -996,7 +996,11 @@ async function configure(app: Application, sriConfig: TSriConfig): Promise<TSriS
         }
         const cType = resolvedSriConfig.informationSchema[type][cname].type;
         const cElementType = resolvedSriConfig.informationSchema[type][cname].element_type;
-        if (cType !== "text") {
+        const cUserDefinedType = resolvedSriConfig.informationSchema[type][cname].user_defined_type;
+        if (cUserDefinedType) {
+          // e.g. an enum: data_type is 'USER-DEFINED', which is not a valid cast
+          cConf.cast = cUserDefinedType;
+        } else if (cType !== "text") {
           if (cType === "ARRAY") {
             cConf.cast = `${cElementType}[]`;
             // } else if (cType.toLowerCase() === "jsonb") {
@@ -1024,7 +1028,19 @@ async function configure(app: Application, sriConfig: TSriConfig): Promise<TSriS
             (cname) => !cname.startsWith("$$meta."),
           );
           const ret: any = {};
-          ret.insert = new pgp.helpers.ColumnSet(columns, { table });
+          ret.insert = new pgp.helpers.ColumnSet(
+            columns.map((cname) => {
+              // A value for a column of a user-defined type (e.g. an enum) is only converted
+              // implicitly from an untyped literal, not from an array (pg-promise sends array[...],
+              // which is text[]): cast to the type
+              const userDefinedType =
+                resolvedSriConfig.informationSchema[type][cname]?.user_defined_type;
+              return userDefinedType
+                ? new pgp.helpers.Column({ name: cname, cast: userDefinedType })
+                : cname;
+            }),
+            { table },
+          );
 
           const dummyUpdateRow = transformObjectToRow({}, resource, false);
           ret.update = generatePgColumnSet(

@@ -34,6 +34,25 @@ module.exports = function (testContext: { sriServerInstance: null | TSriServerIn
       assert.deepEqual(numbers, { type: "ARRAY", element_type: "numeric" });
     });
 
+    it("should give the type name of columns of a user-defined type (enum)", async () => {
+      const configuration = context.getConfiguration();
+      const is = await informationSchema(
+        (testContext.sriServerInstance as TSriServerInstance).db,
+        configuration,
+      );
+      const { textenum, textenums } = is["/alldatatypes"];
+      assert.deepEqual(textenum, {
+        type: "USER-DEFINED",
+        element_type: null,
+        user_defined_type: "sri4node.operationenum",
+      });
+      assert.deepEqual(textenums, {
+        type: "ARRAY",
+        element_type: "USER-DEFINED",
+        user_defined_type: "sri4node._operationenum",
+      });
+    });
+
     it("should return the same as information_schema.element_types for every column", async () => {
       const { db } = testContext.sriServerInstance as TSriServerInstance;
       const configuration = context.getConfiguration();
@@ -62,7 +81,9 @@ module.exports = function (testContext: { sriServerInstance: null | TSriServerIn
               { type: r.data_type, element_type: r.element_type },
             ]),
           );
-          assert.deepEqual(is[mapping.type], expected, `mismatch for ${mapping.type}`);
+          // user_defined_type is not part of information_schema.element_types: leave it out
+          const actual = _.mapValues(is[mapping.type], (c) => _.omit(c, "user_defined_type"));
+          assert.deepEqual(actual, expected, `mismatch for ${mapping.type}`);
         });
     });
   });

@@ -236,6 +236,9 @@ function filterArray(
   field: TInformationSchema[string][string],
 ) {
   const values = value.split(",");
+  // for an array of a user-defined type (e.g. an enum) element_type is 'USER-DEFINED', which is
+  // not a valid cast: use the array type itself
+  const arrayCast = field.user_defined_type ?? `${field.element_type}[]`;
 
   if (values.length > 0) {
     if (filter.postfix === "Not") {
@@ -244,20 +247,20 @@ function filterArray(
       select.sql(" AND (");
     }
     if (filter.operator === "Overlaps") {
-      select.sql("ARRAY[").array(values).sql(`]::${field.element_type}[] && "${filter.key}"`);
+      select.sql("ARRAY[").array(values).sql(`]::${arrayCast} && "${filter.key}"`);
     } else if (filter.operator === "Contains" || filter.operator === "In") {
       // Implement 'In' as an alias for 'Contains'; before previous change 'In' was implicitly
       // (probably unintended) implemented as equal array match, but that did not make much sense.
-      select.sql("ARRAY[").array(values).sql(`]::${field.element_type}[] <@ "${filter.key}"`);
+      select.sql("ARRAY[").array(values).sql(`]::${arrayCast} <@ "${filter.key}"`);
     } else if (filter.operator === undefined) {
       // plain equal match, NOT taking into account order of the elements
       select
         .sql("( ARRAY[")
         .array(values)
-        .sql(`]::${field.element_type}[] <@ "${filter.key}"`)
+        .sql(`]::${arrayCast} <@ "${filter.key}"`)
         .sql("AND ARRAY[")
         .array(values)
-        .sql(`]::${field.element_type}[] @> "${filter.key}" )`);
+        .sql(`]::${arrayCast} @> "${filter.key}" )`);
     } else {
       // Not expected to be here -> throw error
       throw new SriError({
@@ -545,7 +548,9 @@ function getFieldBaseType(fieldType) {
     type === "character varying" ||
     type === "char" ||
     type === "character" ||
-    type === "uuid"
+    type === "uuid" ||
+    // user-defined types (e.g. enums): filterString always compares the column as ::text
+    type === "user-defined"
   ) {
     return "text";
   }

@@ -52,9 +52,16 @@ async function informationSchema(
   // in pg_catalog, 'USER-DEFINED' otherwise). Joining information_schema.element_types instead makes
   // the planner re-evaluate the whole columns view per row: on a database with a large catalog that
   // took 18s+ (and > 60s under load), making the server fail at startup on a statement_timeout.
+  //
+  // For a column of a user-defined type (e.g. an enum) data_type is 'USER-DEFINED', which can not be
+  // used in a cast. user_defined_type is the schema-qualified, quoted name of the column's type
+  // (for an array of a user-defined type: the array type, e.g. "myschema"."_myenum").
   query
     .sql(
       `SELECT c.table_name, c.column_name, c.data_type,
+          CASE WHEN c.data_type = 'USER-DEFINED' OR (c.data_type = 'ARRAY' AND c.udt_schema <> 'pg_catalog')
+            THEN quote_ident(c.udt_schema) || '.' || quote_ident(c.udt_name)
+          END AS user_defined_type,
           (SELECT CASE WHEN etn.nspname = 'pg_catalog' THEN format_type(et.oid, NULL) ELSE 'USER-DEFINED' END
              FROM pg_catalog.pg_namespace n
              JOIN pg_catalog.pg_class cl ON cl.relnamespace = n.oid
@@ -85,7 +92,11 @@ async function informationSchema(
           Object.fromEntries(
             rowsByTable[common.tableFromMapping(mapping)].map((c) => [
               c.column_name,
-              { type: c.data_type, element_type: c.element_type },
+              {
+                type: c.data_type,
+                element_type: c.element_type,
+                ...(c.user_defined_type ? { user_defined_type: c.user_defined_type } : {}),
+              },
             ]),
           ),
         ];
