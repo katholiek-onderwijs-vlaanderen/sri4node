@@ -48,14 +48,16 @@ module.exports = function (httpClient: THttpClient) {
       });
 
       it("should not return the excluded value with a Not match", async () => {
+        // rows 36 (CREATE), 37 (UPDATE) and 38 (no value): a Not match also returns NULL values
         const response = await httpClient.get({
-          path: "/alldatatypes?textenumNot=CREATE&limit=100",
+          path: "/alldatatypes?textenumNot=CREATE&idGreaterOrEqual=36&idLessOrEqual=38&orderBy=id",
           auth: "kevin",
         });
         assert.equal(response.status, 200);
-        assert.isAbove(response.body.results.length, 0);
-        assert.isFalse(response.body.results.some((r) => r.$$expanded.textenum === "CREATE"));
-        assert.isTrue(response.body.results.some((r) => r.$$expanded.id === 37));
+        assert.deepEqual(
+          response.body.results.map((r) => r.$$expanded.id),
+          [37, 38],
+        );
       });
 
       it("should find resources with an exact match on an array of enums", async () => {
