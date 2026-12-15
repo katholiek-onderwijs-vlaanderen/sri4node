@@ -226,10 +226,14 @@ export type TInformationSchema = {
       | {
           type: "ARRAY";
           element_type: string;
+          /** quoted, schema-qualified name of the array type, if the element type is user-defined */
+          user_defined_type?: string;
         }
       | {
           type: string;
           element_type: null;
+          /** quoted, schema-qualified name of the type, if type is 'USER-DEFINED' (e.g. an enum) */
+          user_defined_type?: string;
         };
   };
 };

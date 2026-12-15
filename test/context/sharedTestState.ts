@@ -54,3 +54,12 @@ export function waitForHandlerFinished(testId: string, ms: number): Promise<void
     streamingHandlerFinished.on("finished", onFinished);
   });
 }
+
+/**
+ * A custom parser for the array type of the enum operationenum, registered in a startUp hook
+ * (test/context.ts), to check that sri4node does not replace a parser the application set itself.
+ * It parses like text[], so the results stay the same for the other tests.
+ */
+export const customEnumArrayParser = (value: string): string[] =>
+  // eslint-disable-next-line @typescript-eslint/no-var-requires
+  require("pg").types.getTypeParser(1009 as number, "text")(value);

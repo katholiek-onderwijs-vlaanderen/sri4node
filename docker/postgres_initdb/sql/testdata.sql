@@ -83,8 +83,8 @@ insert into alldatatypes (key, id, numberbigserial) values ('ea1f9e87-e07c-4ec6-
 insert into alldatatypes (key, id, numberbigserial) values ('7e3abc6e-0264-48c7-b968-bcc0a4bdc3e4', 33, 36800);
 insert into alldatatypes (key, id, textvarchar) values ('5ff7f6e2-0280-4a1c-b659-ceb5522f6984', 34, 'varchar');
 insert into alldatatypes (key, id, textvarchar) values ('2778802a-524f-47f5-a1c0-4e685ae53cf3', 35, 'not a text varchar');
-insert into alldatatypes (key, id, textchar) values ('a419889a-314a-4b46-95c2-d860683a81c7', 36, 'char');
-insert into alldatatypes (key, id, textchar) values ('628f96ef-7bbd-4d85-903d-eb290a402261', 37, 'not a text char');
+insert into alldatatypes (key, id, textchar, textenum, textenums) values ('a419889a-314a-4b46-95c2-d860683a81c7', 36, 'char', 'CREATE', '{CREATE,DELETE}');
+insert into alldatatypes (key, id, textchar, textenum, textenums) values ('628f96ef-7bbd-4d85-903d-eb290a402261', 37, 'not a text char', 'UPDATE', '{UPDATE}');
 insert into alldatatypes (key, id) values ('e7e49d48-010b-480d-9f90-cdcd802a3096', 38);
 
 -- Data for packages

@@ -952,6 +952,32 @@ async function configure(app: Application, sriConfig: TSriConfig): Promise<TSriS
 
     const currentInformationSchema = await informationSchema(dbR, sriConfig);
 
+    // node-pg only parses arrays of built-in types: an array of a user-defined type (e.g. an enum)
+    // would be returned as the raw string '{A,B}'. Parse those like text[] (an array of strings).
+    const userDefinedArrayTypes = _.uniq(
+      Object.values(currentInformationSchema).flatMap((columns) =>
+        Object.values(columns)
+          .filter((c) => c.type === "ARRAY" && c.user_defined_type)
+          .map((c) => c.user_defined_type as string),
+      ),
+    );
+    if (userDefinedArrayTypes.length > 0) {
+      const oids: Array<{ oid: number }> = await dbR.any(
+        "SELECT DISTINCT t::regtype::oid::integer AS oid FROM unnest($1::text[]) t",
+        [userDefinedArrayTypes],
+      );
+      const textArrayOid = 1009 as number; // text[] (not in pg-promise's TypeId enum)
+      const textArrayParser = pgp.pg.types.getTypeParser(textArrayOid, "text");
+      // oid 0 (InvalidOid) never has a parser: this gives the default parser of pg-types
+      const defaultParser = pgp.pg.types.getTypeParser(0 as number, "text");
+      oids.forEach(({ oid }) => {
+        // keep a parser the application registered itself (e.g. in a startUp hook)
+        if (pgp.pg.types.getTypeParser(oid, "text") === defaultParser) {
+          pgp.pg.types.setTypeParser(oid, textArrayParser);
+        }
+      });
+    }
+
     const resolvedSriConfig = {
       ...sriConfig,
       informationSchema: currentInformationSchema,
@@ -996,7 +1022,11 @@ async function configure(app: Application, sriConfig: TSriConfig): Promise<TSriS
         }
         const cType = resolvedSriConfig.informationSchema[type][cname].type;
         const cElementType = resolvedSriConfig.informationSchema[type][cname].element_type;
-        if (cType !== "text") {
+        const cUserDefinedType = resolvedSriConfig.informationSchema[type][cname].user_defined_type;
+        if (cUserDefinedType) {
+          // e.g. an enum: data_type is 'USER-DEFINED', which is not a valid cast
+          cConf.cast = cUserDefinedType;
+        } else if (cType !== "text") {
           if (cType === "ARRAY") {
             cConf.cast = `${cElementType}[]`;
             // } else if (cType.toLowerCase() === "jsonb") {
@@ -1024,7 +1054,19 @@ async function configure(app: Application, sriConfig: TSriConfig): Promise<TSriS
             (cname) => !cname.startsWith("$$meta."),
           );
           const ret: any = {};
-          ret.insert = new pgp.helpers.ColumnSet(columns, { table });
+          ret.insert = new pgp.helpers.ColumnSet(
+            columns.map((cname) => {
+              // A value for a column of a user-defined type (e.g. an enum) is only converted
+              // implicitly from an untyped literal, not from an array (pg-promise sends array[...],
+              // which is text[]): cast to the type
+              const userDefinedType =
+                resolvedSriConfig.informationSchema[type][cname]?.user_defined_type;
+              return userDefinedType
+                ? new pgp.helpers.Column({ name: cname, cast: userDefinedType })
+                : cname;
+            }),
+            { table },
+          );
 
           const dummyUpdateRow = transformObjectToRow({}, resource, false);
           ret.update = generatePgColumnSet(

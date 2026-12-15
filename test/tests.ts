@@ -200,6 +200,7 @@ describe("Sri4node SERVER TESTS", function () {
 
   runTestIfNeeded("./defaultFilter/testDefaultFilterCombination.ts", [httpClient]);
   runTestIfNeeded("./defaultFilter/testDefaultFilterContains.ts", [httpClient]);
+  runTestIfNeeded("./defaultFilter/testDefaultFilterEnum.ts", [httpClient]);
   runTestIfNeeded("./defaultFilter/testDefaultFilterExact.ts", [httpClient]);
   runTestIfNeeded("./defaultFilter/testDefaultFilterGreater.ts", [httpClient]);
   runTestIfNeeded("./defaultFilter/testDefaultFilterGreaterOrEqual.ts", [httpClient]);

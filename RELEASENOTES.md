@@ -14,6 +14,12 @@ cfr. [keepachangelog.com](https://keepachangelog.com/en/1.1.0/)
 ### Fixed
 
 - startup: the information schema query (column types of all resources) no longer joins `information_schema.element_types`, but looks up the element type of array columns in `pg_catalog` directly (same result). On a database with a large catalog the old query took 18s+ (more than 60s under load), so a server with a `statement_timeout` of 60s failed to start (`SRI4NODE INITIALIZATION ERROR: canceling statement due to statement timeout`); the new query takes a few ms.
+- columns of a user-defined type (e.g. an enum), for which `information_schema` gives `data_type` `USER-DEFINED` ([#300](https://github.com/katholiek-onderwijs-vlaanderen/sri4node/issues/300), [#109](https://github.com/katholiek-onderwijs-vlaanderen/sri4node/issues/109)):
+  - updating a resource (PUT/PATCH) no longer fails with a 500 (`syntax error at or near "-"`): the multi-row UPDATE cast these columns to `::USER-DEFINED`; it now casts to the schema-qualified type name, which the information schema gives as the new optional property `user_defined_type`
+  - the default filter no longer silently ignores these columns (e.g. `/versions?operation=UPDATE` returned every row): they are now filtered like text columns (exact, `In`, `Not`, `Contains`, `RegEx`, ...), comparing the column as `::text`
+  - creating a resource with an array of a user-defined type no longer fails (`text[]` can not be assigned implicitly to such a column): the INSERT now casts these columns to their type as well
+  - array filters (`Overlaps`, `Contains`, exact) on an array of a user-defined type cast to the array type instead of `USER-DEFINED[]`
+  - an array of a user-defined type is now returned as an array of strings instead of the raw string `'{A,B}'` (node-pg only parses arrays of built-in types: at startup sri4node now registers the `text[]` parser for these array types, unless the application already registered its own parser for them, e.g. in a `startUp` hook)
 
 ## version 2.3.50 (26-11-2026)
 
