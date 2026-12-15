@@ -5164,7 +5164,12 @@ async function configure(app, sriConfig) {
       );
       const textArrayOid = 1009;
       const textArrayParser = pgp2.pg.types.getTypeParser(textArrayOid, "text");
-      oids.forEach(({ oid }) => pgp2.pg.types.setTypeParser(oid, textArrayParser));
+      const defaultParser = pgp2.pg.types.getTypeParser(0, "text");
+      oids.forEach(({ oid }) => {
+        if (pgp2.pg.types.getTypeParser(oid, "text") === defaultParser) {
+          pgp2.pg.types.setTypeParser(oid, textArrayParser);
+        }
+      });
     }
     const resolvedSriConfig = {
       ...sriConfig,

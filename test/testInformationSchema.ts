@@ -5,6 +5,7 @@ import { informationSchema } from "../js/informationSchema";
 
 import * as context from "./context";
 import { TSriServerInstance } from "../sri4node";
+import { customEnumArrayParser } from "./context/sharedTestState";
 
 module.exports = function (testContext: { sriServerInstance: null | TSriServerInstance }) {
   describe("Information Schema", () => {
@@ -51,6 +52,17 @@ module.exports = function (testContext: { sriServerInstance: null | TSriServerIn
         element_type: "USER-DEFINED",
         user_defined_type: "sri4node._operationenum",
       });
+    });
+
+    it("should keep a parser for an array of a user-defined type that the application registered", async () => {
+      const { db } = testContext.sriServerInstance as TSriServerInstance;
+      const { oid } = await db.one(
+        "SELECT 'sri4node._operationenum'::regtype::oid::integer AS oid",
+      );
+      // registered in a startUp hook in test/context.ts, before sri4node registers its own parsers
+      // eslint-disable-next-line @typescript-eslint/no-var-requires
+      const pgTypes = require("pg").types;
+      assert.equal(pgTypes.getTypeParser(oid, "text"), customEnumArrayParser);
     });
 
     it("should return the same as information_schema.element_types for every column", async () => {

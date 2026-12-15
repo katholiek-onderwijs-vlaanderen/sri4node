@@ -968,7 +968,14 @@ async function configure(app: Application, sriConfig: TSriConfig): Promise<TSriS
       );
       const textArrayOid = 1009 as number; // text[] (not in pg-promise's TypeId enum)
       const textArrayParser = pgp.pg.types.getTypeParser(textArrayOid, "text");
-      oids.forEach(({ oid }) => pgp.pg.types.setTypeParser(oid, textArrayParser));
+      // oid 0 (InvalidOid) never has a parser: this gives the default parser of pg-types
+      const defaultParser = pgp.pg.types.getTypeParser(0 as number, "text");
+      oids.forEach(({ oid }) => {
+        // keep a parser the application registered itself (e.g. in a startUp hook)
+        if (pgp.pg.types.getTypeParser(oid, "text") === defaultParser) {
+          pgp.pg.types.setTypeParser(oid, textArrayParser);
+        }
+      });
     }
 
     const resolvedSriConfig = {

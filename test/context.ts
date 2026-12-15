@@ -25,7 +25,7 @@ import { IClient } from "pg-promise/typescript/pg-subset";
 let configCache: TSriConfig;
 
 import * as sri4nodeTS from "../index";
-import { errorsSeenByHook } from "./context/sharedTestState";
+import { customEnumArrayParser, errorsSeenByHook } from "./context/sharedTestState";
 
 function config(
   sri4node: typeof sri4nodeTS,
@@ -77,6 +77,13 @@ function config(
           $___$
           LANGUAGE 'plpgsql';
               `);
+      },
+      async (db: IDatabase<unknown, IClient>, pgp: IMain) => {
+        // register a custom parser for an array of a user-defined type: sri4node should keep it
+        const { oid } = await db.one(
+          "SELECT 'sri4node._operationenum'::regtype::oid::integer AS oid",
+        );
+        pgp.pg.types.setTypeParser(oid, customEnumArrayParser);
       },
     ],
     beforePhase: [

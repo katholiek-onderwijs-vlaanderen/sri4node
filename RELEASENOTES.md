@@ -19,7 +19,7 @@ cfr. [keepachangelog.com](https://keepachangelog.com/en/1.1.0/)
   - the default filter no longer silently ignores these columns (e.g. `/versions?operation=UPDATE` returned every row): they are now filtered like text columns (exact, `In`, `Not`, `Contains`, `RegEx`, ...), comparing the column as `::text`
   - creating a resource with an array of a user-defined type no longer fails (`text[]` can not be assigned implicitly to such a column): the INSERT now casts these columns to their type as well
   - array filters (`Overlaps`, `Contains`, exact) on an array of a user-defined type cast to the array type instead of `USER-DEFINED[]`
-  - an array of a user-defined type is now returned as an array of strings instead of the raw string `'{A,B}'` (node-pg only parses arrays of built-in types: at startup sri4node now registers the `text[]` parser for these array types)
+  - an array of a user-defined type is now returned as an array of strings instead of the raw string `'{A,B}'` (node-pg only parses arrays of built-in types: at startup sri4node now registers the `text[]` parser for these array types, unless the application already registered its own parser for them, e.g. in a `startUp` hook)
 
 ## version 2.3.50 (26-11-2026)
 
