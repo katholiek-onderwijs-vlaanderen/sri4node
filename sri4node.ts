@@ -952,6 +952,25 @@ async function configure(app: Application, sriConfig: TSriConfig): Promise<TSriS
 
     const currentInformationSchema = await informationSchema(dbR, sriConfig);
 
+    // node-pg only parses arrays of built-in types: an array of a user-defined type (e.g. an enum)
+    // would be returned as the raw string '{A,B}'. Parse those like text[] (an array of strings).
+    const userDefinedArrayTypes = _.uniq(
+      Object.values(currentInformationSchema).flatMap((columns) =>
+        Object.values(columns)
+          .filter((c) => c.type === "ARRAY" && c.user_defined_type)
+          .map((c) => c.user_defined_type as string),
+      ),
+    );
+    if (userDefinedArrayTypes.length > 0) {
+      const oids: Array<{ oid: number }> = await dbR.any(
+        "SELECT DISTINCT t::regtype::oid::integer AS oid FROM unnest($1::text[]) t",
+        [userDefinedArrayTypes],
+      );
+      const textArrayOid = 1009 as number; // text[] (not in pg-promise's TypeId enum)
+      const textArrayParser = pgp.pg.types.getTypeParser(textArrayOid, "text");
+      oids.forEach(({ oid }) => pgp.pg.types.setTypeParser(oid, textArrayParser));
+    }
+
     const resolvedSriConfig = {
       ...sriConfig,
       informationSchema: currentInformationSchema,

@@ -5152,6 +5152,20 @@ async function configure(app, sriConfig) {
     const pgp2 = getPgp();
     await applyHooks("start up", sriConfig.startUp || [], (f) => f(db, pgp2));
     const currentInformationSchema = await informationSchema(dbR, sriConfig);
+    const userDefinedArrayTypes = import_lodash7.default.uniq(
+      Object.values(currentInformationSchema).flatMap(
+        (columns) => Object.values(columns).filter((c) => c.type === "ARRAY" && c.user_defined_type).map((c) => c.user_defined_type)
+      )
+    );
+    if (userDefinedArrayTypes.length > 0) {
+      const oids = await dbR.any(
+        "SELECT DISTINCT t::regtype::oid::integer AS oid FROM unnest($1::text[]) t",
+        [userDefinedArrayTypes]
+      );
+      const textArrayOid = 1009;
+      const textArrayParser = pgp2.pg.types.getTypeParser(textArrayOid, "text");
+      oids.forEach(({ oid }) => pgp2.pg.types.setTypeParser(oid, textArrayParser));
+    }
     const resolvedSriConfig = {
       ...sriConfig,
       informationSchema: currentInformationSchema,

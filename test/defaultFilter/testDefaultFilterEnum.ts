@@ -49,7 +49,7 @@ module.exports = function (httpClient: THttpClient) {
 
       it("should not return the excluded value with a Not match", async () => {
         const response = await httpClient.get({
-          path: "/alldatatypes?textenumNot=CREATE&limit=*",
+          path: "/alldatatypes?textenumNot=CREATE&limit=100",
           auth: "kevin",
         });
         assert.equal(response.status, 200);
