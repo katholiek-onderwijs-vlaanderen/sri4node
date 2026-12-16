@@ -9,7 +9,7 @@ cfr. [keepachangelog.com](https://keepachangelog.com/en/1.1.0/)
 - `Fixed` for any bug fixes.
 - `Security` in case of vulnerabilities.
 
-## [Unreleased]
+## version 2.3.51 (16-12-2026)
 
 ### Fixed
 
