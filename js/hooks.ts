@@ -1,4 +1,4 @@
-import pMap from "p-map";
+import { pMap } from "./promiseUtils";
 import {
   errorAsCode,
   debug,

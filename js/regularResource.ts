@@ -1,8 +1,8 @@
+import { pMap } from "./promiseUtils";
 import _ from "lodash";
 import Ajv from "ajv";
 import addFormats from "ajv-formats";
 import jsonPatch, { Operation } from "fast-json-patch";
-import pMap from "p-map";
 import util from "util";
 import { SriError, TSriRequest, TBeforePhase, TResourceDefinition } from "./typeDefinitions";
 import {

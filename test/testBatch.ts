@@ -1,5 +1,5 @@
 // Utility methods for calling the SRI interface
-import pMap from "p-map";
+import { pMap } from "../js/promiseUtils";
 import { assert } from "chai";
 import { randomUUID as uuidv4 } from "crypto";
 import { THttpClient } from "./httpClient";

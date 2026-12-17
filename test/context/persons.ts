@@ -1,5 +1,4 @@
-import pMap from "p-map";
-import pEvent from "p-event";
+import { pMap, pEvent } from "../../js/promiseUtils";
 import sleep from "await-sleep";
 import fs from "fs";
 import * as streamEqual from "stream-equal";

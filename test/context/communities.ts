@@ -1,4 +1,4 @@
-import pMap from "p-map";
+import { pMap } from "../../js/promiseUtils";
 import { TResourceDefinition } from "../../sri4node";
 import * as Sri4Node from "../../index";
 

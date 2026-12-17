@@ -1,6 +1,6 @@
 /* Handles the ?expand parameter */
+import { pMap } from "./promiseUtils";
 import _ from "lodash";
-import pMap from "p-map";
 // import pMap from 'p-map'; // This module is declared with 'export =', and can only be used with a default import when using the 'esModuleInterop' flag.
 import {
   debug,

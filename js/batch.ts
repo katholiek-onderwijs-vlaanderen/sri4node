@@ -1,10 +1,8 @@
+import { pMap, pEvent, pEachSeries } from "./promiseUtils";
 import _ from "lodash";
-import pMap from "p-map";
-import pEachSeries from "p-each-series";
 import url from "url";
-import JSONStream from "JSONStream";
+import { JsonStreamStringify } from "json-stream-stringify";
 import EventEmitter from "events";
-import pEvent from "p-event";
 import { getReqId } from "./requestContext";
 import { IDatabase } from "pg-promise";
 
@@ -498,7 +496,8 @@ const batchOperationStreaming: TSriRequestHandlerForBatch = async (
       sriRequest.setHeader("Content-Type", "application/json; charset=utf-8");
     }
     const stream2 = createReadableStream(true);
-    stream2.pipe(JSONStream.stringify()).pipe(sriRequest.outStream, { end: false });
+    const jsonStream = new JsonStreamStringify(stream2);
+    jsonStream.pipe(sriRequest.outStream, { end: false });
     keepAliveTimer = setInterval(() => {
       sriRequest.outStream.write("");
     }, 15000);
@@ -506,7 +505,9 @@ const batchOperationStreaming: TSriRequestHandlerForBatch = async (
     const streamEndEmitter = new EventEmitter();
     const streamDonePromise = pEvent(streamEndEmitter, "done");
 
-    stream2.on("end", () => streamEndEmitter.emit("done"));
+    // wait for the end of the JSON output (not of stream2): the stringifier reads stream2
+    // asynchronously, so it can still have output to write when stream2 has ended
+    jsonStream.on("end", () => streamEndEmitter.emit("done"));
 
     sriRequest.outStream.write("{");
     sriRequest.outStream.write('"results":');

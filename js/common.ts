@@ -1,4 +1,5 @@
 /* Internal utilities for sri4node */
+import { pEvent } from "./promiseUtils";
 import { URL } from "url";
 import Express, { Application, Request, Response } from "express";
 import pgPromise, { IInitOptions } from "pg-promise";
@@ -35,7 +36,6 @@ import {
 // import { generateNonFlatQueryStringParser } from "./url_parsing/non_flat_url_parser";
 import url from "url";
 import EventEmitter from "events";
-import pEvent from "p-event";
 import path from "path";
 // import peggy from "peggy";
 import { getReqId } from "./requestContext";

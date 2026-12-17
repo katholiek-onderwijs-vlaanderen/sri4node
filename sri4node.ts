@@ -4,6 +4,7 @@
   It is configurable, and provides a simple framework for creating REST interfaces.
 */
 
+import { pMap, pEvent } from "./js/promiseUtils";
 import { Application, Request, Response } from "express";
 import _ from "lodash";
 import * as util from "util";
@@ -16,12 +17,9 @@ import pgPromise from "pg-promise";
 import compression from "compression";
 import bodyParser from "body-parser";
 import Route from "route-parser";
-import pMap from "p-map";
 import busboy from "busboy";
 import EventEmitter from "events";
-import pEvent from "p-event";
-import shortid from "shortid";
-import { createHash, timingSafeEqual } from "crypto";
+import { createHash, randomBytes, timingSafeEqual } from "crypto";
 
 import * as stream_promises from "stream/promises";
 
@@ -1263,7 +1261,7 @@ async function configure(app: Application, sriConfig: TSriConfig): Promise<TSriS
         // if present use the id provided by cloudfront
         reqId = req.headers["x-amz-cf-id"];
       } else {
-        reqId = shortid.generate();
+        reqId = randomBytes(6).toString("base64url");
       }
       if (resolvedSriConfig.id !== undefined) {
         reqId = `${resolvedSriConfig.id}#${reqId}`;

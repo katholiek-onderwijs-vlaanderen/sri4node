@@ -1,4 +1,4 @@
-import pMap from "p-map";
+import { pMap } from "./promiseUtils";
 import { typeToConfig, pgExec, transformRowToObject } from "./common";
 import { SriError, TSriRequest } from "./typeDefinitions";
 import { prepareSQL } from "./queryObject";

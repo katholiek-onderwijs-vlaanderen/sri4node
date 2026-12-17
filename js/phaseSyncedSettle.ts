@@ -1,8 +1,4 @@
-import pSettle from "p-settle";
-import pEvent from "p-event";
-import pMap from "p-map";
-import queue from "emitter-queue";
-import Emitter from "events";
+import { pMap, pEvent, pSettle, QueueingEmitter } from "./promiseUtils";
 import {
   SriError,
   TSriRequestHandlerForPhaseSyncer,
@@ -46,12 +42,12 @@ class PhaseSyncer {
   /**
    * channel for communication from the PhaseSyncer instance towards the controlling process
    */
-  ctrlEmitter: any;
+  ctrlEmitter: QueueingEmitter;
 
   /**
    * channel for communication from the controlling process towards the PhaseSyncer instance
    */
-  jobEmitter: queue;
+  jobEmitter: QueueingEmitter;
 
   /**
    * promise of the jobWrapperFun which runs the sri request handler
@@ -66,12 +62,12 @@ class PhaseSyncer {
   constructor(
     fun: TSriRequestHandlerForPhaseSyncer,
     args: readonly [IDatabase<unknown>, TSriRequest, TResourceDefinition | null, TSriInternalUtils],
-    ctrlEmitter: Emitter,
+    ctrlEmitter: QueueingEmitter,
   ) {
     this.ctrlEmitter = ctrlEmitter;
     this.id = uuidv4();
     this.phaseCntr = 0;
-    this.jobEmitter = queue(new Emitter());
+    this.jobEmitter = new QueueingEmitter();
     this.#sriRequest = args[1];
 
     /**
@@ -148,7 +144,7 @@ async function phaseSyncedSettle(
   /**
    * channel used to communicate between the controller process (this function) and the PhaseSyncer instances.
    */
-  const ctrlEmitter = queue(new Emitter());
+  const ctrlEmitter = new QueueingEmitter();
 
   /**
    * With jobMap, PhaseSyncer instances can be retrieved by their PhaseSyncer IDs.

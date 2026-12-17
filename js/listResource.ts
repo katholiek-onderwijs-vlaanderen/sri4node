@@ -1,6 +1,5 @@
+import { pMap, pFilter } from "./promiseUtils";
 import _ from "lodash";
-import pMap from "p-map";
-import pFilter from "p-filter";
 import url from "url";
 import {
   debug,
