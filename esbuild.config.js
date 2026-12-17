@@ -33,26 +33,6 @@ function emptyDir(dirPath) {
   }
 }
 
-/**
- * Copy a directory recursively.
- *
- * @param {string} src  Source directory
- * @param {string} dest Destination directory
- */
-async function copyDir(src, dest) {
-  await fs.promises.mkdir(dest, { recursive: true });
-  let entries = await fs.promises.readdir(src, { withFileTypes: true });
-
-  for (let entry of entries) {
-    let srcPath = path.join(src, entry.name);
-    let destPath = path.join(dest, entry.name);
-
-    entry.isDirectory()
-      ? await copyDir(srcPath, destPath)
-      : await fs.promises.copyFile(srcPath, destPath);
-  }
-}
-
 // clean the dist folder first
 if (fs.existsSync("./dist")) {
   emptyDir("./dist");
@@ -85,8 +65,3 @@ esbuild
     tsconfig: "tsconfig.json", // to generate the type definitions file
   })
   .catch(() => process.exit(1));
-
-copyDir("./js/docs", "./dist/js").catch((err) => {
-  console.error("Failed to copy docs to dist folder...", err);
-  process.exit(1);
-});

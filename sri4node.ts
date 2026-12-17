@@ -96,8 +96,6 @@ import { ServerResponse } from "http";
 
 import { JsonStreamStringify } from "json-stream-stringify";
 
-import * as pugTpl from "./js/docs/pugTemplates";
-
 // Initialize console proxy to add timestamps to all console output
 import { initializeConsoleProxy } from "./js/consoleProxy";
 initializeConsoleProxy();
@@ -268,37 +266,12 @@ function getSchema(req, resp) {
   resp.send(schema);
 }
 
-/**
- * Handle GET /docs and /{type}/docs
- */
-function getDocs(req, resp: Response) {
-  const typeToMappingMap = typeToConfig(global.sri4node_configuration.resources);
-  const type = req.route.path
-    .split("/")
-    .slice(0, req.route.path.split("/").length - 1)
-    .join("/");
-  if (type in typeToMappingMap) {
-    const mapping = typeToMappingMap[type];
-    resp.locals.path = req._parsedUrl.pathname;
-    // resp.render('resource', { resource: mapping, queryUtils });
-    resp.write(pugTpl.resource({ resource: mapping, queryUtils }));
-    resp.end();
-  } else if (req.route.path === "/docs") {
-    // resp.render('index', { config: global.sri4node_configuration });
-    resp.write(pugTpl.index({ config: global.sri4node_configuration }));
-    resp.end();
-  } else {
-    resp.status(404).send("Not Found");
-  }
-}
-
 const getResourcesOverview = (_req, resp) => {
   resp.set("Content-Type", "application/json");
   const resourcesToSend = {};
   global.sri4node_configuration.resources.forEach((resource) => {
     const resourceName = resource.type.substring(1); // strip leading slash
     resourcesToSend[resourceName] = {
-      docs: `${resource.type}/docs`,
       schema: `${resource.type}/schema`,
       href: resource.type,
     };
@@ -1145,18 +1118,6 @@ async function configure(app: Application, sriConfig: TSriConfig): Promise<TSriS
     );
     // use option 'strict: false' to allow also valid JSON like a single boolean
 
-    /// 2023: docs were broken because __dirname does not exist in ESM modules,
-    /// and we used pwd which is incorrect.
-    /// In order to fix this, we stopped using static files stored relative to this file
-    /// and instead hardcoded the few files (.pug and .css) we need for the docs
-    /// inside the docs/pugTemplates.ts module
-    const returnFileFromDocsStatic = (_req: Request, res: Response) => {
-      res.write(pugTpl.staticFiles[_req.params.file]);
-      res.end();
-    };
-
-    app.get("/docs/static/:file", returnFileFromDocsStatic);
-
     // the logging routes are not protected by any security plugin, so they can only be used
     // with the secret from the configuration
     const checkLogRoutesSecret = (req: Request, resp: Response, next: () => void) => {
@@ -1184,7 +1145,6 @@ async function configure(app: Application, sriConfig: TSriConfig): Promise<TSriS
       }),
     );
 
-    app.get("/docs", middlewareErrorWrapper(getDocs));
     app.get("/resources", middlewareErrorWrapper(getResourcesOverview));
 
     app.post("/setlogdebug", checkLogRoutesSecret, (req, resp, _next) => {
@@ -1302,10 +1262,6 @@ async function configure(app: Application, sriConfig: TSriConfig): Promise<TSriS
 
           // register schema for external usage. public.
           app.get(`${mapping.type}/schema`, middlewareErrorWrapper(getSchema));
-
-          // register docs for this type
-          app.get(`${mapping.type}/docs`, middlewareErrorWrapper(getDocs));
-          app.get(`${mapping.type}/docs/static/:file`, returnFileFromDocsStatic);
         }
       },
       { concurrency: 1 },

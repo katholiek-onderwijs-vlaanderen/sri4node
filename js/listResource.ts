@@ -311,7 +311,6 @@ const handleListQueryResult = (sriRequest, rows, count, mapping, queryLimit, ord
   const output: any = {
     $$meta: {
       schema: `${mapping.type}/schema`,
-      docs: `${mapping.type}/docs`,
     },
     results,
   };

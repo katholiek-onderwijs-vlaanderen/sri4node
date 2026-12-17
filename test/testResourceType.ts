@@ -120,13 +120,6 @@ export default function (httpClient: THttpClient) {
         assert.equal(response.status, 410);
       });
     });
-
-    describe("get docs", function () {
-      it("should succeed with correct documentation.", async function () {
-        const response = await httpClient.get({ path: "/docs", auth: "sabine" });
-        assert.equal(response.status, 200);
-      });
-    });
   });
 
   // Will use resources persons and communities which are configured with types: /persons and /communities
