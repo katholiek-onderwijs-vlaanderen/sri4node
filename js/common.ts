@@ -3,7 +3,6 @@ import { pEvent } from "./promiseUtils";
 import { URL } from "url";
 import type Express from "express";
 import pgPromise, { IInitOptions } from "pg-promise";
-import monitor from "pg-monitor";
 import { randomUUID as uuidv4 } from "crypto";
 import util from "util";
 
@@ -691,7 +690,6 @@ async function pgInit(
   extraOptions: {
     schema?: pgPromise.ValidSchema | ((dc: any) => pgPromise.ValidSchema) | undefined;
     connectionInitSql?: string;
-    monitor: boolean;
   },
 ) {
   const pgpInitOptionsUpdated: IInitOptions = {
@@ -711,11 +709,6 @@ async function pgInit(
   };
 
   pgp = pgPromise(pgpInitOptionsUpdated);
-
-  // const pgMonitor = process.env.PGP_MONITOR === 'true' || (global.sri4node_configuration && global.sri4node_configuration.pgMonitor===true);
-  if (extraOptions.monitor) {
-    monitor.attach(pgpInitOptionsUpdated);
-  }
 
   // The node pg library assumes by default that values of type 'timestamp without time zone' are in local time.
   //   (a deliberate choice, see https://github.com/brianc/node-postgres/issues/429)
@@ -775,7 +768,6 @@ async function pgConnect(sri4nodeConfig: TSriConfig) {
   if (!pgp) {
     const extraOptions = {
       schema: sri4nodeConfig.databaseConnectionParameters.schema,
-      monitor: sri4nodeConfig.enablePgMonitor === true,
       connectionInitSql: sri4nodeConfig.databaseConnectionParameters.connectionInitSql,
     };
     pgInit(sri4nodeConfig.databaseLibraryInitOptions, extraOptions);

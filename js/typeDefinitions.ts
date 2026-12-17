@@ -781,13 +781,6 @@ export interface IExtendedDatabaseConnectionParameters extends IConnectionParame
   connectionInitSql?: string; // example "set random_page_cost = 1.1;",
 }
 
-export interface IExtendedDatabaseInitOptions extends pgPromise.IInitOptions {
-  /**
-   * Do we attach the pgMonitor plugin?
-   */
-  pgMonitor?: boolean;
-}
-
 export type TSriResult = {
   status: number;
   headers?: Record<string, string>;
@@ -884,13 +877,8 @@ export type TSriConfig = {
   // cfr. https://github.com/vitaly-t/pg-promise/blob/master/typescript/pg-subset.d.ts
   databaseConnectionParameters: IExtendedDatabaseConnectionParameters; // IConnectionOptions<IClient> do I need this type param?
   // cfr. https://github.com/vitaly-t/pg-promise/blob/master/typescript/pg-promise.d.ts
-  // OPTIONAL, but useful if you want to enable pgMonitor or enable some lifecycle hooks
-  databaseLibraryInitOptions?: IExtendedDatabaseInitOptions;
-
-  /**
-   * to enable [pg-monitor](https://www.npmjs.com/package/pg-monitor) (detailed logging about database interaction)
-   */
-  enablePgMonitor?: boolean;
+  // OPTIONAL, but useful if you want to enable some lifecycle hooks
+  databaseLibraryInitOptions?: pgPromise.IInitOptions;
 
   /**
    * When streaming a response, even if it takes a long time to send the next chunk,
