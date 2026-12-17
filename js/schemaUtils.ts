@@ -1,4 +1,4 @@
-import { JSONSchema4, JSONSchema4Object } from "json-schema";
+import type { JSONSchema4, JSONSchema4Object } from "json-schema";
 import { FlattenedJsonSchema } from "./typeDefinitions";
 
 /**

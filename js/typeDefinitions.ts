@@ -7,7 +7,7 @@ import { Busboy, BusboyConfig } from "busboy";
 import { Request } from "express";
 import { Operation } from "fast-json-patch";
 import { IncomingHttpHeaders } from "http2";
-import { JSONSchema4 } from "json-schema";
+import type { JSONSchema4 } from "json-schema";
 import pgPromise from "pg-promise";
 import { IClient, IConnectionParameters } from "pg-promise/typescript/pg-subset";
 import stream from "stream";

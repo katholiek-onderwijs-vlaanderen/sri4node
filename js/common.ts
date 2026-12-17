@@ -35,7 +35,7 @@ import EventEmitter from "events";
 import path from "path";
 import { getReqId } from "./requestContext";
 import * as emt from "./express-middleware-timer";
-import { JSONSchema4 } from "json-schema";
+import type { JSONSchema4 } from "json-schema";
 import { IClient } from "pg-promise/typescript/pg-subset";
 import { originalConsole } from "./consoleProxy";
 

@@ -100,10 +100,10 @@ import { initializeConsoleProxy } from "./js/consoleProxy";
 initializeConsoleProxy();
 
 const ajv = new Ajv({
-  // 2023-10: do not enable strict yet as it might break existing api's
-  // (for example: an object with 'properties' & 'required', but missing type: 'object'
-  // would suddenly fail because it is strictly speaking invalid json-schema)
-  // strict: true,
+  // strict: an invalid or sloppy resource schema (for example an object with 'properties' &
+  // 'required', but without type: 'object') makes configure() fail at startup,
+  // instead of being accepted and validating less than intended
+  strict: true,
   logger: {
     log: (output: string) => {
       debug("general", output);

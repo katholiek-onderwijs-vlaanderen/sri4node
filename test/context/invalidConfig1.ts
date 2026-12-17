@@ -20,7 +20,7 @@ export default function (sri4node: typeof Sri4Node) {
         key: $s.guid("Identifier."),
         bAr: $s.numeric("Just a number."),
       },
-      required: ["key", "bar"],
+      required: ["key", "bAr"],
     },
   };
   return r;
