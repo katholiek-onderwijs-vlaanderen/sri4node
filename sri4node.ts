@@ -5,7 +5,7 @@
 */
 
 import { pMap, pEvent } from "./js/promiseUtils";
-import express, { Application, Request, Response } from "express";
+import type { Application } from "express";
 import { deepClone, groupBy, uniq } from "./js/objectUtils";
 import * as util from "util";
 
@@ -14,7 +14,6 @@ import addFormats from "ajv-formats";
 import pgPromise from "pg-promise";
 
 // External dependencies.
-import compression from "compression";
 import { compileRoute } from "./js/routeMatcher";
 import busboy from "busboy";
 import EventEmitter from "events";
@@ -60,6 +59,7 @@ import {
   TResourceDefinition,
   TSriConfig,
   TSriRequest,
+  TLogDebug,
   TInternalSriRequest,
   TSriRequestHandler,
   SriError,
@@ -89,9 +89,12 @@ import * as utilLib from "./js/utilLib";
 import { overloadProtectionFactory } from "./js/overloadProtection";
 import { getReqId, runInRequestContext } from "./js/requestContext";
 import {
+  expressAdapter,
   httpResponseOf,
-  toExpressHandler,
+  isJsonRequest,
+  redirect,
   TSriHttpHandler,
+  TSriHttpMiddleware,
   TSriHttpRequest,
   TSriHttpResponse,
 } from "./js/httpAdapter";
@@ -137,18 +140,15 @@ addFormats(ajvWithCoerceTypes);
 /**
  * Force https in production
  */
-function forceSecureSockets(req, res: Response, next) {
+const forceSecureSockets: TSriHttpMiddleware = (req, resp, next) => {
   const isHttps = req.headers["x-forwarded-proto"] === "https";
-  if (
-    !isHttps &&
-    req.get("Host").indexOf("localhost") < 0 &&
-    req.get("Host").indexOf("127.0.0.1") < 0
-  ) {
-    res.redirect(`https://${req.get("Host")}${req.url}`);
+  const host = req.headers.host ?? "";
+  if (!isHttps && host.indexOf("localhost") < 0 && host.indexOf("127.0.0.1") < 0) {
+    redirect(resp, `https://${host}${req.originalUrl}`);
   } else {
     next();
   }
-}
+};
 
 function getMetaSchemaObject(path, mapping) {
   const type = mapping.metaType;
@@ -212,65 +212,64 @@ function getMetaSchemaObject(path, mapping) {
 /**
  * Handle GET /{type}/schema
  */
-function getSchema(req, resp) {
-  const type = req.route.path
-    .split("/")
-    .slice(0, req.route.path.split("/").length - 1)
-    .join("/");
-  const mapping = typeToMapping(type);
+const getSchema =
+  (type: string): TSriHttpHandler =>
+  async (_req, resp) => {
+    const routePath = `${type}/schema`;
+    const mapping = typeToMapping(type);
 
-  // the schema is changed below in ways its JSONSchema4 type does not describe
-  const schema: any = deepClone(mapping.schema);
-  if (schema.properties) {
-    schema.properties.$$meta = getMetaSchemaObject(req.route.path, mapping);
+    // the schema is changed below in ways its JSONSchema4 type does not describe
+    const schema: any = deepClone(mapping.schema);
+    if (schema.properties) {
+      schema.properties.$$meta = getMetaSchemaObject(routePath, mapping);
 
-    // Move any flat "$$meta.xxxx" properties into the nested $$meta.properties object
-    Object.keys(schema.properties)
-      .filter((propName) => propName.startsWith("$$meta."))
-      .forEach((propName) => {
-        const subKey = propName.substring("$$meta.".length); // strip "$$meta." prefix
-        // move the property into $$meta.properties[subKey]
-        if (!Object.prototype.hasOwnProperty.call(schema.properties.$$meta.properties, subKey)) {
-          schema.properties.$$meta.properties[subKey] = schema.properties[propName];
-          // remove the flat property from the root
-          delete schema.properties[propName];
-        }
-      });
-
-    // Move any flat "$$meta.xxxx" entries from the root "required" array into
-    // $$meta.required, and require the parent $$meta object if at least one
-    // nested field is required.
-    if (Array.isArray(schema.required)) {
-      const metaRequiredSubKeys = schema.required
+      // Move any flat "$$meta.xxxx" properties into the nested $$meta.properties object
+      Object.keys(schema.properties)
         .filter((propName) => propName.startsWith("$$meta."))
-        .map((propName) => propName.substring("$$meta.".length));
+        .forEach((propName) => {
+          const subKey = propName.substring("$$meta.".length); // strip "$$meta." prefix
+          // move the property into $$meta.properties[subKey]
+          if (!Object.prototype.hasOwnProperty.call(schema.properties.$$meta.properties, subKey)) {
+            schema.properties.$$meta.properties[subKey] = schema.properties[propName];
+            // remove the flat property from the root
+            delete schema.properties[propName];
+          }
+        });
 
-      if (metaRequiredSubKeys.length > 0) {
-        // remove the flat "$$meta.*" entries from the root required array
-        schema.required = schema.required.filter((propName) => !propName.startsWith("$$meta."));
+      // Move any flat "$$meta.xxxx" entries from the root "required" array into
+      // $$meta.required, and require the parent $$meta object if at least one
+      // nested field is required.
+      if (Array.isArray(schema.required)) {
+        const metaRequiredSubKeys = schema.required
+          .filter((propName) => propName.startsWith("$$meta."))
+          .map((propName) => propName.substring("$$meta.".length));
 
-        // add the nested required entries to $$meta.required (avoid duplicates)
-        const existingMetaRequired = Array.isArray(schema.properties.$$meta.required)
-          ? schema.properties.$$meta.required
-          : [];
-        schema.properties.$$meta.required = [
-          ...new Set([...existingMetaRequired, ...metaRequiredSubKeys]),
-        ];
+        if (metaRequiredSubKeys.length > 0) {
+          // remove the flat "$$meta.*" entries from the root required array
+          schema.required = schema.required.filter((propName) => !propName.startsWith("$$meta."));
 
-        // require the parent $$meta object itself
-        if (!schema.required.includes("$$meta")) {
-          schema.required.push("$$meta");
+          // add the nested required entries to $$meta.required (avoid duplicates)
+          const existingMetaRequired = Array.isArray(schema.properties.$$meta.required)
+            ? schema.properties.$$meta.required
+            : [];
+          schema.properties.$$meta.required = [
+            ...new Set([...existingMetaRequired, ...metaRequiredSubKeys]),
+          ];
+
+          // require the parent $$meta object itself
+          if (!schema.required.includes("$$meta")) {
+            schema.required.push("$$meta");
+          }
         }
       }
     }
-  }
 
-  resp.set("Content-Type", "application/json");
-  resp.send(schema);
-}
+    resp.setHeader("Content-Type", "application/json");
+    resp.send(schema);
+  };
 
-const getResourcesOverview = (_req, resp) => {
-  resp.set("Content-Type", "application/json");
+const getResourcesOverview: TSriHttpHandler = async (_req, resp) => {
+  resp.setHeader("Content-Type", "application/json");
   const resourcesToSend = {};
   global.sri4node_configuration.resources.forEach((resource) => {
     const resourceName = resource.type.substring(1); // strip leading slash
@@ -300,17 +299,20 @@ function checkRequiredFields(mapping, information) {
   });
 }
 
-const middlewareErrorWrapper = (fun) => async (req, resp) => {
-  try {
-    await fun(req, resp);
-  } catch (err) {
-    error({
-      msg: `Unexpected error in middlewareErrorWrapper.`,
-      error: errorToLogObject(err),
-    });
-    resp.status(500).send(`Internal Server Error.`);
-  }
-};
+const middlewareErrorWrapper =
+  (fun: TSriHttpHandler): TSriHttpHandler =>
+  async (req, resp) => {
+    try {
+      await fun(req, resp);
+    } catch (err) {
+      error({
+        msg: `Unexpected error in middlewareErrorWrapper.`,
+        error: errorToLogObject(err),
+      });
+      resp.setStatus(500);
+      resp.send(`Internal Server Error.`);
+    }
+  };
 
 process.on("unhandledRejection", (err) => {
   error({ msg: "Unhandled promise rejection.", error: errorToLogObject(err) });
@@ -355,27 +357,6 @@ const handleRequest = async (
   }
   return result;
 };
-
-/**
- * Wraps a body parsing middleware to measure how long it takes to receive and parse the body.
- * The duration is stored in res.locals and reported as 'body-parsing' in Server-Timing.
- */
-const timeBodyParsing =
-  (bodyParser: (req: Request, res: Response, next: (err?: unknown) => void) => void) =>
-  (req: Request, res: Response, next: (err?: unknown) => void) => {
-    const hasBody =
-      req.headers["transfer-encoding"] !== undefined ||
-      (req.headers["content-length"] !== undefined && req.headers["content-length"] !== "0");
-    if (!hasBody) {
-      next();
-      return;
-    }
-    const start = performance.now();
-    bodyParser(req, res, (err?: unknown) => {
-      res.locals.sri4nodeBodyParsingMs = performance.now() - start;
-      next(err);
-    });
-  };
 
 const handleServerTiming = async (
   req: TSriHttpRequest,
@@ -769,36 +750,14 @@ const utils = {
   parseResource, // should be deprecated in favour of a decent url parsing mechanism
 };
 
-const listRegisteredRoutes = (app: Application) => {
-  // List all registered routes
-
+const listRegisteredRoutes = (routes: Array<{ method: string; path: string }>) => {
   debug("general", "___________________________ REGISTERED ROUTES ___________________________");
   const routesByPath = new Map<string, Set<string>>();
-
-  app._router.stack.forEach((middleware) => {
-    if (middleware.route) {
-      // Routes registered directly on the app
-      const path = middleware.route.path;
-      const methods = Object.keys(middleware.route.methods).map((m) => m.toUpperCase());
-
-      if (!routesByPath.has(path)) {
-        routesByPath.set(path, new Set());
-      }
-      methods.forEach((method) => routesByPath.get(path)!.add(method));
-    } else if (middleware.name === "router") {
-      // Routes added as router middleware
-      middleware.handle.stack.forEach((handler) => {
-        if (handler.route) {
-          const path = handler.route.path;
-          const methods = Object.keys(handler.route.methods).map((m) => m.toUpperCase());
-
-          if (!routesByPath.has(path)) {
-            routesByPath.set(path, new Set());
-          }
-          methods.forEach((method) => routesByPath.get(path)!.add(method));
-        }
-      });
+  routes.forEach(({ method, path }) => {
+    if (!routesByPath.has(path)) {
+      routesByPath.set(path, new Set());
     }
+    routesByPath.get(path)!.add(method);
   });
 
   // Sort paths and display grouped by path
@@ -1120,132 +1079,17 @@ async function configure(app: Application, sriConfig: TSriConfig): Promise<TSriS
       );
     }
 
-    // set the overload protection as first middleware to drop requests as soon as possible
-    global.overloadProtection = overloadProtectionFactory(resolvedSriConfig.overloadProtection);
-    app.use(async (_req, res, next) => {
-      if (global.overloadProtection.canAccept()) {
-        next();
-      } else {
-        debug("overloadProtection", "DROPPED REQ");
-        if (resolvedSriConfig.overloadProtection?.retryAfter !== undefined) {
-          res.set("Retry-After", resolvedSriConfig.overloadProtection?.retryAfter.toString());
-        }
-        res.status(503).send([
-          {
-            code: "too.busy",
-            msg: "The request could not be processed as the server is too busy right now. Try again later.",
-          },
-        ]);
-      }
-    });
-
-    if (resolvedSriConfig.forceSecureSockets) {
-      // All URLs force SSL and allow cross origin access.
-      app.use(forceSecureSockets);
-    }
-
-    app.use(compression());
-    // use option 'strict: false' to allow also valid JSON like a single boolean
-    app.use(
-      timeBodyParsing(express.json({ limit: resolvedSriConfig.bodyParserLimit, strict: false })),
-    );
-
-    // the logging routes are not protected by any security plugin, so they can only be used
-    // with the secret from the configuration
-    const checkLogRoutesSecret = (req: Request, resp: Response, next: () => void) => {
-      const secret = resolvedSriConfig.logRoutesSecret;
-      const sentSecret = req.get("x-sri4node-log-secret");
-      // compare hashes, so timingSafeEqual gets buffers of the same length
-      const hash = (x: string) => createHash("sha256").update(x).digest();
-      if (secret && sentSecret && timingSafeEqual(hash(secret), hash(sentSecret))) {
-        next();
-      } else {
-        resp.status(403).send([{ code: "forbidden", msg: "Forbidden" }]);
-      }
+    const http = expressAdapter(app);
+    // own list of the registered routes, for listRegisteredRoutes
+    const registeredRoutes: Array<{ method: string; path: string }> = [];
+    const registerRoute = (method: string, path: string, handler: TSriHttpHandler) => {
+      http.route(method, path, handler);
+      registeredRoutes.push({ method: method.toUpperCase(), path });
     };
 
-    app.put(
-      "/log",
-      checkLogRoutesSecret,
-      middlewareErrorWrapper((req, resp) => {
-        const err = req.body;
-        debug("error", "Client side error :");
-        if (typeof err?.stack === "string") {
-          err.stack.split("\n").forEach((line) => debug("error", line));
-        }
-        resp.end();
-      }),
-    );
-
-    app.get("/resources", middlewareErrorWrapper(getResourcesOverview));
-
-    app.post("/setlogdebug", checkLogRoutesSecret, (req, resp, _next) => {
-      if (!req.is("application/json")) {
-        resp.status(415).send([{ code: "content.type.must.be.json" }]);
-        return;
-      }
-      resolvedSriConfig.logdebug = createDebugLogConfigObject(req.body);
-      resp.send("OK");
-    });
-
-    const healthCheckWrapper = async (
-      req: Request,
-      res: Response,
-      healthCheck: (healthLogging: boolean) => void,
-    ) => {
-      const healthCheckLogging =
-        resolvedSriConfig.logdebug.channels === "all" ||
-        resolvedSriConfig.logdebug.channels.has("healthcheck");
-
-      let hrstart;
-      let reqMsgStart;
-      if (healthCheckLogging) {
-        hrstart = process.hrtime();
-        reqMsgStart = `${req.method} ${req.originalUrl}`;
-        debug("requests", `${reqMsgStart} starting.`);
-      }
-
-      try {
-        await healthCheck(healthCheckLogging);
-      } catch (err) {
-        res.status(503).json({
-          status: "NOT READY",
-          timestamp: new Date().toISOString(),
-          error: err.toString(),
-        });
-      }
-
-      if (healthCheckLogging) {
-        const hrend = process.hrtime(hrstart);
-        const ms = hrend[0] * 1000 + hrend[1] / 1e6;
-        debug("requests", `${reqMsgStart} took ${ms.toFixed(2)} ms`);
-      }
-    };
-
-    app.get("/health/live", async (req, res) => {
-      await healthCheckWrapper(req, res, async (_healthCheckLogging) => {
-        res.status(200).json({ status: "ALIVE" });
-      });
-    });
-    app.get("/health/ready", async (req, res) => {
-      await healthCheckWrapper(req, res, async (healthCheckLogging) => {
-        const testQuery = "SELECT 1";
-        if (healthCheckLogging) {
-          debug("sql", testQuery);
-        }
-        await dbR.query(testQuery);
-
-        // TODO: check also:
-        //   1> sri4node plugins
-        //   2> the application itself by calling a user provided function in the config that should throw an error when not ready, and can be used to check dependencies like elasticsearch, redis, etc..
-        //   3> if fetch interceptor is used for fetching a bearer token instead of basic auth, then it should be checked as well
-        //         (not sure if we can integrate this in sri4node or should be done in the application health check)
-        res.status(200).json({ status: "READY", timestamp: new Date().toISOString() });
-      });
-    });
-
-    // Run the context for each request. Assign a unique identifier to each request
-    app.use((req, res, next) => {
+    // Run the context for each request (first, so everything after it can log the reqId).
+    // Assign a unique identifier to each request.
+    http.use((req, resp, next) => {
       let reqId: string | string[];
       if (req.headers["x-request-id"] !== undefined) {
         // if present use the id provided by heroku
@@ -1261,10 +1105,160 @@ async function configure(app: Application, sriConfig: TSriConfig): Promise<TSriS
       }
       runInRequestContext(
         { reqId: Array.isArray(reqId) ? reqId.join(",") : reqId },
-        [req, res],
+        [req.bodyStream, resp.writable],
         () => next(),
       );
     });
+
+    // the overload protection comes right after it, to drop requests as soon as possible
+    global.overloadProtection = overloadProtectionFactory(resolvedSriConfig.overloadProtection);
+    http.use((_req, resp, next) => {
+      if (global.overloadProtection.canAccept()) {
+        next();
+      } else {
+        debug("overloadProtection", "DROPPED REQ");
+        if (resolvedSriConfig.overloadProtection?.retryAfter !== undefined) {
+          resp.setHeader(
+            "Retry-After",
+            resolvedSriConfig.overloadProtection?.retryAfter.toString(),
+          );
+        }
+        resp.setStatus(503);
+        resp.send([
+          {
+            code: "too.busy",
+            msg: "The request could not be processed as the server is too busy right now. Try again later.",
+          },
+        ]);
+      }
+    });
+
+    if (resolvedSriConfig.forceSecureSockets) {
+      // All URLs force SSL and allow cross origin access.
+      http.use(forceSecureSockets);
+    }
+
+    http.useCompression();
+    http.useJsonBodyParser({ limit: resolvedSriConfig.bodyParserLimit });
+
+    // the logging routes are not protected by any security plugin, so they can only be used
+    // with the secret from the configuration
+    const withLogRoutesSecret =
+      (handler: TSriHttpHandler): TSriHttpHandler =>
+      async (req, resp) => {
+        const secret = resolvedSriConfig.logRoutesSecret;
+        const sentSecret = req.headers["x-sri4node-log-secret"];
+        // compare hashes, so timingSafeEqual gets buffers of the same length
+        const hash = (x: string) => createHash("sha256").update(x).digest();
+        if (
+          secret &&
+          typeof sentSecret === "string" &&
+          sentSecret !== "" &&
+          timingSafeEqual(hash(secret), hash(sentSecret))
+        ) {
+          await handler(req, resp);
+        } else {
+          resp.setStatus(403);
+          resp.send([{ code: "forbidden", msg: "Forbidden" }]);
+        }
+      };
+
+    registerRoute(
+      "PUT",
+      "/log",
+      withLogRoutesSecret(
+        middlewareErrorWrapper(async (req, resp) => {
+          const err = req.body as { stack?: unknown } | undefined;
+          debug("error", "Client side error :");
+          if (typeof err?.stack === "string") {
+            err.stack.split("\n").forEach((line) => debug("error", line));
+          }
+          resp.end();
+        }),
+      ),
+    );
+
+    registerRoute("GET", "/resources", middlewareErrorWrapper(getResourcesOverview));
+
+    registerRoute(
+      "POST",
+      "/setlogdebug",
+      withLogRoutesSecret(
+        middlewareErrorWrapper(async (req, resp) => {
+          if (!isJsonRequest(req)) {
+            resp.setStatus(415);
+            resp.send([{ code: "content.type.must.be.json" }]);
+            return;
+          }
+          resolvedSriConfig.logdebug = createDebugLogConfigObject(req.body as TLogDebug);
+          resp.send("OK");
+        }),
+      ),
+    );
+
+    /**
+     * @param healthCheck throws when not healthy, otherwise returns the body of the 200 response
+     */
+    const healthCheckHandler =
+      (
+        healthCheck: (healthLogging: boolean) => Promise<Record<string, unknown>>,
+      ): TSriHttpHandler =>
+      async (req, resp) => {
+        const healthCheckLogging =
+          resolvedSriConfig.logdebug.channels === "all" ||
+          resolvedSriConfig.logdebug.channels.has("healthcheck");
+
+        let hrstart;
+        let reqMsgStart;
+        if (healthCheckLogging) {
+          hrstart = process.hrtime();
+          reqMsgStart = `${req.method} ${req.originalUrl}`;
+          debug("requests", `${reqMsgStart} starting.`);
+        }
+
+        try {
+          const body = await healthCheck(healthCheckLogging);
+          resp.setStatus(200);
+          resp.send(body);
+        } catch (err) {
+          resp.setStatus(503);
+          resp.send({
+            status: "NOT READY",
+            timestamp: new Date().toISOString(),
+            error: err.toString(),
+          });
+        }
+
+        if (healthCheckLogging) {
+          const hrend = process.hrtime(hrstart);
+          const ms = hrend[0] * 1000 + hrend[1] / 1e6;
+          debug("requests", `${reqMsgStart} took ${ms.toFixed(2)} ms`);
+        }
+      };
+
+    registerRoute(
+      "GET",
+      "/health/live",
+      healthCheckHandler(async () => ({ status: "ALIVE" })),
+    );
+    registerRoute(
+      "GET",
+      "/health/ready",
+      healthCheckHandler(async (healthCheckLogging) => {
+        const testQuery = "SELECT 1";
+        if (healthCheckLogging) {
+          debug("sql", testQuery);
+        }
+        await dbR.query(testQuery);
+
+        // TODO: check also:
+        //   1> sri4node plugins
+        //   2> the application itself by calling a user provided function in the config that should throw an error when not ready, and can be used to check dependencies like elasticsearch, redis, etc..
+        //   3> if fetch interceptor is used for fetching a bearer token instead of basic auth, then it should be checked as well
+        //         (not sure if we can integrate this in sri4node or should be done in the application health check)
+        return { status: "READY", timestamp: new Date().toISOString() };
+      }),
+    );
 
     await pMap(
       resolvedSriConfig.resources,
@@ -1293,7 +1287,11 @@ async function configure(app: Application, sriConfig: TSriConfig): Promise<TSriS
           }
 
           // register schema for external usage. public.
-          app.get(`${mapping.type}/schema`, middlewareErrorWrapper(getSchema));
+          registerRoute(
+            "GET",
+            `${mapping.type}/schema`,
+            middlewareErrorWrapper(getSchema(mapping.type)),
+          );
         }
       },
       { concurrency: 1 },
@@ -1306,22 +1304,15 @@ async function configure(app: Application, sriConfig: TSriConfig): Promise<TSriS
           ? resolvedSriConfig.globalBatchRoutePrefix
           : ""
       }/batch`;
-      app.put(
-        globalBatchPath,
-        toExpressHandler(
+      ["PUT", "POST"].forEach((method) => {
+        registerRoute(
+          method,
+          globalBatchPath,
           handleSriRequest(batch.batchOperation, resolvedSriConfig, null, false, true, false),
-        ),
-      );
-      app.post(
-        globalBatchPath,
-        toExpressHandler(
-          handleSriRequest(batch.batchOperation, resolvedSriConfig, null, false, true, false),
-        ),
-      );
-
-      app.put(
-        `${globalBatchPath}_streaming`,
-        toExpressHandler(
+        );
+        registerRoute(
+          method,
+          `${globalBatchPath}_streaming`,
           handleSriRequest(
             batch.batchOperationStreaming,
             resolvedSriConfig,
@@ -1330,21 +1321,8 @@ async function configure(app: Application, sriConfig: TSriConfig): Promise<TSriS
             true,
             false,
           ),
-        ),
-      );
-      app.post(
-        `${globalBatchPath}_streaming`,
-        toExpressHandler(
-          handleSriRequest(
-            batch.batchOperationStreaming,
-            resolvedSriConfig,
-            null,
-            true,
-            true,
-            false,
-          ),
-        ),
-      );
+        );
+      });
     }
 
     /**
@@ -1927,9 +1905,10 @@ async function configure(app: Application, sriConfig: TSriConfig): Promise<TSriS
       ({ route, verb, func, config, mapping, streaming, readOnly, isBatch }) => {
         // Also use phaseSyncedSettle like in batch to use same shared code,
         // has no direct added value in case of single request.
-        app[verb.toLowerCase()](
+        registerRoute(
+          verb,
           route,
-          toExpressHandler(handleSriRequest(func, config, mapping, streaming, isBatch, readOnly)),
+          handleSriRequest(func, config, mapping, streaming, isBatch, readOnly),
         );
       },
     );
@@ -1951,9 +1930,9 @@ async function configure(app: Application, sriConfig: TSriConfig): Promise<TSriS
       (e) => e.verb,
     );
 
-    app.get("/", (_req: Request, res: Response) => res.redirect("/resources"));
+    registerRoute("GET", "/", async (_req, resp) => redirect(resp, "/resources"));
 
-    listRegisteredRoutes(app);
+    listRegisteredRoutes(registeredRoutes);
     debug(
       "general",
       "___________________________ SRI4NODE INITIALIZATION DONE _____________________________",

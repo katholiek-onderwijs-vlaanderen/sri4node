@@ -5,7 +5,8 @@
  */
 import type { IncomingHttpHeaders } from "http";
 import type stream from "stream";
-import type { Request, Response } from "express";
+import express, { Application, Request, Response } from "express";
+import compression from "compression";
 
 export type TSriHttpRequest = {
   method: string;
@@ -65,6 +66,47 @@ export type TSriHttpResponse = {
 
 export type TSriHttpHandler = (req: TSriHttpRequest, resp: TSriHttpResponse) => Promise<void>;
 
+/** Calls next() to pass the request on, or sends a response itself. */
+export type TSriHttpMiddleware = (
+  req: TSriHttpRequest,
+  resp: TSriHttpResponse,
+  next: () => void,
+) => void | Promise<void>;
+
+/**
+ * What sri4node needs from an HTTP framework: middleware and routes in the order they are
+ * registered, plus the compression and JSON body parsing of the framework itself.
+ */
+export type TSriHttpAdapter = {
+  use(middleware: TSriHttpMiddleware): void;
+  /** path in the form /persons/:key */
+  route(method: string, path: string, handler: TSriHttpHandler): void;
+  useCompression(): void;
+  /**
+   * Parses JSON bodies (also a JSON value that is not an object or array) into req.body,
+   * and measures how long that takes in req.bodyParsingMs.
+   */
+  useJsonBodyParser(options: { limit?: string | number }): void;
+};
+
+/**
+ * @returns true if the request has a body with media type application/json
+ */
+const isJsonRequest = (req: TSriHttpRequest): boolean => {
+  const hasBody =
+    req.headers["transfer-encoding"] !== undefined ||
+    (req.headers["content-length"] !== undefined && req.headers["content-length"] !== "0");
+  const mediaType = (req.headers["content-type"] ?? "").split(";")[0].trim().toLowerCase();
+  return hasBody && mediaType === "application/json";
+};
+
+/** Sends a 302 redirect. */
+const redirect = (resp: TSriHttpResponse, location: string) => {
+  resp.setStatus(302);
+  resp.setHeader("Location", location);
+  resp.end();
+};
+
 /**
  * The HTTP response that belongs to an sriRequest, for the code that streams its output.
  * Kept outside the sriRequest object, so that it is not copied into batch parts or logs.
@@ -80,22 +122,36 @@ const httpResponseOf = (sriRequest: object): TSriHttpResponse | undefined =>
 // express
 // ---------------------------------------------------------------------------------------------
 
+// getters, because a middleware can wrap the request before the body is parsed
+// or before the router has set the route parameters
 const expressHttpRequest = (req: Request, resp: Response): TSriHttpRequest => ({
   method: req.method,
-  path: req.path,
+  get path() {
+    return req.path;
+  },
   originalUrl: req.originalUrl,
-  query: req.query as Record<string, any>,
-  params: req.params,
+  get query() {
+    return req.query as Record<string, any>;
+  },
+  get params() {
+    return req.params;
+  },
   headers: req.headers,
-  protocol: req.protocol,
-  body: req.body,
+  get protocol() {
+    return req.protocol;
+  },
+  get body() {
+    return req.body;
+  },
   bodyStream: req,
   isComplete: () => req.complete,
   onClose: (listener) => {
     req.on("close", listener);
   },
-  // measured by the body parsing middleware (cfr. timeBodyParsing in sri4node.ts)
-  bodyParsingMs: resp.locals?.sri4nodeBodyParsingMs,
+  // measured by timeBodyParsing
+  get bodyParsingMs() {
+    return resp.locals?.sri4nodeBodyParsingMs;
+  },
   native: req,
 });
 
@@ -186,10 +242,66 @@ const toExpressHandler =
   (req: Request, resp: Response): Promise<void> =>
     handler(expressHttpRequest(req, resp), expressHttpResponse(req, resp));
 
+type TExpressMiddleware = (req: Request, res: Response, next: (err?: unknown) => void) => void;
+
+/**
+ * Wraps a body parsing middleware to measure how long it takes to receive and parse the body.
+ * The duration is stored in res.locals, the neutral request exposes it as bodyParsingMs.
+ */
+const timeBodyParsing =
+  (bodyParser: TExpressMiddleware): TExpressMiddleware =>
+  (req, res, next) => {
+    const hasBody =
+      req.headers["transfer-encoding"] !== undefined ||
+      (req.headers["content-length"] !== undefined && req.headers["content-length"] !== "0");
+    if (!hasBody) {
+      next();
+      return;
+    }
+    const start = performance.now();
+    bodyParser(req, res, (err?: unknown) => {
+      res.locals.sri4nodeBodyParsingMs = performance.now() - start;
+      next(err);
+    });
+  };
+
+/**
+ * The express implementation of TSriHttpAdapter: registers everything on the given app.
+ */
+const expressAdapter = (app: Application): TSriHttpAdapter => ({
+  use: (middleware) => {
+    app.use((req, resp, next) => {
+      // express 4 does not handle a rejected promise of a middleware itself
+      Promise.resolve(
+        middleware(expressHttpRequest(req, resp), expressHttpResponse(req, resp), () => next()),
+      ).catch(next);
+    });
+  },
+  route: (method, path, handler) => {
+    const verb = method.toLowerCase();
+    if (!["get", "put", "post", "delete", "patch", "head", "options"].includes(verb)) {
+      throw new Error(`[expressAdapter] unsupported HTTP method ${method}`);
+    }
+    app[verb](path, (req: Request, resp: Response, next: (err?: unknown) => void) => {
+      toExpressHandler(handler)(req, resp).catch(next);
+    });
+  },
+  useCompression: () => {
+    app.use(compression());
+  },
+  useJsonBodyParser: ({ limit }) => {
+    // option 'strict: false' allows also valid JSON like a single boolean
+    app.use(timeBodyParsing(express.json({ limit, strict: false })));
+  },
+});
+
 export {
   bindHttpResponse,
   httpResponseOf,
+  isJsonRequest,
+  redirect,
   expressHttpRequest,
   expressHttpResponse,
   toExpressHandler,
+  expressAdapter,
 };

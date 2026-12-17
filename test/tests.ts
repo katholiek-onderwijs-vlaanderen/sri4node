@@ -189,6 +189,7 @@ describe("Sri4node SERVER TESTS", function () {
   runTestIfNeeded("./testListResource.ts", [httpClient]);
   runTestIfNeeded("./testPublicResources.ts", [httpClient]);
   runTestIfNeeded("./testRegularResource.ts", [httpClient]);
+  runTestIfNeeded("./testBuiltinRoutes.ts", [httpClient]);
   runTestIfNeeded("./testPutAndPatch.ts", [httpClient]);
   runTestIfNeeded("./testDelete.ts", [httpClient]);
   runTestIfNeeded("./testJSONB.ts", [httpClient]);
