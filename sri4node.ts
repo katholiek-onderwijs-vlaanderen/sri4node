@@ -5,7 +5,7 @@
 */
 
 import { pMap, pEvent } from "./js/promiseUtils";
-import { Application, Request, Response } from "express";
+import express, { Application, Request, Response } from "express";
 import { deepClone, groupBy, uniq } from "./js/objectUtils";
 import * as util from "util";
 
@@ -15,7 +15,6 @@ import pgPromise from "pg-promise";
 
 // External dependencies.
 import compression from "compression";
-import bodyParser from "body-parser";
 import Route from "route-parser";
 import busboy from "busboy";
 import EventEmitter from "events";
@@ -1112,7 +1111,7 @@ async function configure(app: Application, sriConfig: TSriConfig): Promise<TSriS
     app.use(emt.instrument(compression(), "mw-compression"));
     app.use(
       emt.instrument(
-        bodyParser.json({ limit: resolvedSriConfig.bodyParserLimit, strict: false }),
+        express.json({ limit: resolvedSriConfig.bodyParserLimit, strict: false }),
         "mw-bodyparser",
       ),
     );
