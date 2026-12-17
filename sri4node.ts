@@ -15,7 +15,7 @@ import pgPromise from "pg-promise";
 
 // External dependencies.
 import compression from "compression";
-import Route from "route-parser";
+import { compileRoute } from "./js/routeMatcher";
 import busboy from "busboy";
 import EventEmitter from "events";
 import { createHash, randomBytes, timingSafeEqual } from "crypto";
@@ -1919,7 +1919,7 @@ async function configure(app: Application, sriConfig: TSriConfig): Promise<TSriS
     resolvedSriConfig.batchHandlerMap = groupBy(
       batchHandlerMap.map(
         ({ route, verb, func, config, mapping, streaming, readOnly, isBatch }) => ({
-          route: new Route(route),
+          route: compileRoute(route),
           verb,
           func,
           config,

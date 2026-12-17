@@ -15,7 +15,7 @@ import { PhaseSyncer } from "./phaseSyncedSettle";
 
 import { ValidateFunction } from "ajv";
 import { ParsedUrlQuery } from "querystring";
-import Route from "route-parser";
+import type { TRouteMatcher } from "./routeMatcher";
 
 /**
  * This is the type definition for the plugin configuration object.
@@ -969,10 +969,10 @@ export type TResolvedResourceDefinition =
 
 /**
  * A TBatchHandlerRecord after configure() has compiled the route string
- * into a route-parser Route object.
+ * into a matcher (cfr. routeMatcher.ts).
  */
 export type TResolvedBatchHandlerRecord = Omit<TBatchHandlerRecord, "route"> & {
-  route: Route;
+  route: TRouteMatcher;
 };
 
 /**
