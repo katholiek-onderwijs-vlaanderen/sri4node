@@ -88,8 +88,14 @@ import * as regularResource from "./js/regularResource";
 import * as utilLib from "./js/utilLib";
 import { overloadProtectionFactory } from "./js/overloadProtection";
 import { getReqId, runInRequestContext } from "./js/requestContext";
+import {
+  httpResponseOf,
+  toExpressHandler,
+  TSriHttpHandler,
+  TSriHttpRequest,
+  TSriHttpResponse,
+} from "./js/httpAdapter";
 import * as relationFilters from "./js/relationsFilter";
-import { ServerResponse } from "http";
 
 import { JsonStreamStringify } from "json-stream-stringify";
 
@@ -371,13 +377,16 @@ const timeBodyParsing =
     });
   };
 
-const handleServerTiming = async (req, resp, sriRequest: TSriRequest) => {
+const handleServerTiming = async (
+  req: TSriHttpRequest,
+  resp: TSriHttpResponse,
+  sriRequest: TSriRequest,
+) => {
   const logEnabled = isLogChannelEnabled("server-timing");
   const hdrEnable = sriRequest.headers?.["request-server-timing"] !== undefined;
   let serverTiming = "";
   if ((logEnabled || hdrEnable) && sriRequest.serverTiming !== undefined) {
-    // measured by the timeBodyParsing middleware (cfr. configure)
-    const bodyParsingMs = resp?.locals?.sri4nodeBodyParsingMs;
+    const { bodyParsingMs } = req;
     if (typeof bodyParsingMs === "number") {
       setServerTimingHdr(sriRequest, "body-parsing", bodyParsingMs);
     }
@@ -398,26 +407,29 @@ const handleServerTiming = async (req, resp, sriRequest: TSriRequest) => {
       if (hdrEnable) {
         if (resp.headersSent) {
           // streaming mode
-          (sriRequest.outStream as any).addTrailers({
-            "Server-Timing": serverTiming,
-          });
+          resp.addTrailers({ "Server-Timing": serverTiming });
         } else {
-          resp.set("Server-Timing", serverTiming);
+          resp.setHeader("Server-Timing", serverTiming);
         }
       }
     }
   }
 };
 
-const expressWrapper = (
-  func: TSriRequestHandler,
-  sriConfig: TResolvedSriConfig,
-  mapping: TResourceDefinition | null,
-  isStreamingRequest: boolean,
-  isBatchRequest: boolean,
-  readOnly0: boolean,
-) =>
-  async function (req: Request, resp: Response, _next) {
+/**
+ * Handles one HTTP request for an sri4node route. Only uses the framework-neutral
+ * request/response model (cfr. httpAdapter.ts), a framework adapter connects it to a router.
+ */
+const handleSriRequest =
+  (
+    func: TSriRequestHandler,
+    sriConfig: TResolvedSriConfig,
+    mapping: TResourceDefinition | null,
+    isStreamingRequest: boolean,
+    isBatchRequest: boolean,
+    readOnly0: boolean,
+  ): TSriHttpHandler =>
+  async (req, resp) => {
     let t: any = null;
     let endTask;
     let resolveTx;
@@ -429,25 +441,25 @@ const expressWrapper = (
     let reqCancelled = false;
     let sriRequest;
     const onClose = () => {
-      if (!resp.writableFinished) {
+      if (!resp.finished) {
         reqCancelled = true;
         if (sriRequest) {
           sriRequest.reqCancelled = true;
         }
       }
     };
-    resp.on("close", onClose);
+    resp.onClose(onClose);
 
     const reqMsgStart = `${req.method} ${req.originalUrl}`;
     debug("requests", `${reqMsgStart} starting.`);
 
     const hrstart = process.hrtime();
-    resp.on("finish", () => {
+    resp.onFinish(() => {
       const hrend = process.hrtime(hrstart);
       const ms = hrend[0] * 1000 + hrend[1] / 1e6;
       debug("requests", `${reqMsgStart} took ${ms.toFixed(2)} ms`);
     });
-    debug("trace", "Starting express wrapper");
+    debug("trace", "Starting handleSriRequest");
     // start the pipeline before the try, because the finally always ends it (also when for example
     // the batch matching fails), otherwise the number of used pipelines would become negative
     global.overloadProtection.startPipeline();
@@ -468,14 +480,16 @@ const expressWrapper = (
           }
           return a.match.handler.readOnly;
         };
-        readOnly = (req.body?.map(mapReadOnly) ?? []).flat().every((e) => e);
+        readOnly = ((req.body as Array<unknown> | undefined)?.map(mapReadOnly) ?? [])
+          .flat()
+          .every((e) => e);
       } else {
         readOnly = readOnly0;
       }
 
       const reqId = getReqId();
       if (reqId !== undefined) {
-        resp.set("vsko-req-id", reqId);
+        resp.setHeader("vsko-req-id", reqId);
       } else {
         debug("warning", "no reqId ???");
       }
@@ -522,7 +536,7 @@ const expressWrapper = (
         await applyHooks(
           "transform request",
           sriConfig.transformRequest,
-          (func) => func(req, sriRequest, t),
+          (func) => func(req.native, sriRequest, t),
           sriRequest,
         );
       } catch (err) {
@@ -574,11 +588,11 @@ const expressWrapper = (
 
         await handleServerTiming(req, resp, sriRequest);
         if (result.headers) {
-          resp.set(result.headers);
+          resp.setHeaders(result.headers);
         }
         // resp.status(result.status).send(result.body) // OLD VERSION, now streaming JSON stringify for list resources
-        resp.status(result.status);
-        // now stream result.body to the express response
+        resp.setStatus(result.status);
+        // now stream result.body to the response
         // TODO: fix bad test to know if it's a list resource, but the code below that also adds
         // all other fields besides $$meta and results, should avoid that this is a disaster
         if (result.body && Array.isArray(result.body.results)) {
@@ -664,7 +678,7 @@ const expressWrapper = (
             error: errorToLogObject(err),
           });
           resp.write(
-            "\n\n\n____________________________ E R R O R (expressWrapper)____________________________________\n\n",
+            "\n\n\n____________________________ E R R O R (handleSriRequest)__________________________________\n\n",
           );
           resp.write("Error in streaming request after headers were sent; destroying stream.\n");
           resp.write(`Check the server logs for more details (reqId ${getReqId()}).\n`);
@@ -672,19 +686,17 @@ const expressWrapper = (
             "\n___________________________________________________________________________________________\n",
           );
           // empty compression buffer so that the client actually receives the text
-          if (typeof (resp as any).flush === "function") {
-            (resp as any).flush();
-          }
+          resp.flush();
           // give the socket time to write, and break it so that the client sees
           // that the response is incomplete (no proper chunked terminator)
           setTimeout(() => resp.destroy(), 100);
         }
-        resp.on("drain", async () => {
-          await resp.destroy();
+        resp.onDrain(() => {
+          resp.destroy();
           error("[drain event] Stream is destroyed.");
         });
-        resp.on("finish", async () => {
-          await resp.destroy();
+        resp.onFinish(() => {
+          resp.destroy();
           error("[finish event] Stream is destroyed.");
         });
       } else if (err instanceof SriError || err?.__proto__?.constructor?.name === "SriError") {
@@ -694,14 +706,17 @@ const expressWrapper = (
             err.body.vskoReqId = reqId;
             err.headers["vsko-req-id"] = reqId;
           }
-          resp.set(err.headers).status(err.status).send(err.body);
+          resp.setHeaders(err.headers);
+          resp.setStatus(err.status);
+          resp.send(err.body);
         }
       } else {
         error({
           msg: "Error during request handling.",
           error: errorToLogObject(err),
         });
-        resp.status(500).send(`Internal Server Error.`);
+        resp.setStatus(500);
+        resp.send(`Internal Server Error.`);
       }
       if (
         global.sri4node_configuration.logdebug &&
@@ -1293,20 +1308,42 @@ async function configure(app: Application, sriConfig: TSriConfig): Promise<TSriS
       }/batch`;
       app.put(
         globalBatchPath,
-        expressWrapper(batch.batchOperation, resolvedSriConfig, null, false, true, false),
+        toExpressHandler(
+          handleSriRequest(batch.batchOperation, resolvedSriConfig, null, false, true, false),
+        ),
       );
       app.post(
         globalBatchPath,
-        expressWrapper(batch.batchOperation, resolvedSriConfig, null, false, true, false),
+        toExpressHandler(
+          handleSriRequest(batch.batchOperation, resolvedSriConfig, null, false, true, false),
+        ),
       );
 
       app.put(
         `${globalBatchPath}_streaming`,
-        expressWrapper(batch.batchOperationStreaming, resolvedSriConfig, null, true, true, false),
+        toExpressHandler(
+          handleSriRequest(
+            batch.batchOperationStreaming,
+            resolvedSriConfig,
+            null,
+            true,
+            true,
+            false,
+          ),
+        ),
       );
       app.post(
         `${globalBatchPath}_streaming`,
-        expressWrapper(batch.batchOperationStreaming, resolvedSriConfig, null, true, true, false),
+        toExpressHandler(
+          handleSriRequest(
+            batch.batchOperationStreaming,
+            resolvedSriConfig,
+            null,
+            true,
+            true,
+            false,
+          ),
+        ),
       );
     }
 
@@ -1554,7 +1591,7 @@ async function configure(app: Application, sriConfig: TSriConfig): Promise<TSriS
                   const inStreamAborted = () => sriRequest.reqCancelled === true;
 
                   // The client may have aborted while transformRequest or beforeStreamingHandler
-                  // was awaited. Fail now, so expressWrapper's catch rolls back the transaction,
+                  // was awaited. Fail now, so handleSriRequest's catch rolls back the transaction,
                   // instead of starting a handler that waits for input that never comes.
                   if (inStreamAborted()) {
                     throw clientAbortedSriError();
@@ -1580,24 +1617,14 @@ async function configure(app: Application, sriConfig: TSriConfig): Promise<TSriS
                     // An empty write does not send the headers on every runtime: Bun marks them as
                     // sent but waits for the first non-empty chunk. So flush them explicitly first
                     // (after the empty write, flushHeaders would do nothing on Bun).
-                    if (
-                      sriRequest.outStream instanceof ServerResponse &&
-                      !sriRequest.outStream.headersSent
-                    ) {
-                      sriRequest.outStream.flushHeaders();
-                    }
+                    httpResponseOf(sriRequest)?.flushHeaders();
                     sriRequest.outStream.write("");
 
                     keepAliveTimer = setInterval(() => {
                       sriRequest.outStream.write(" ");
                       // flush outstream, otherwise an intermediate layer such as gzip compression
                       // might keep the keep-alive write in buffer and break the keep-alive mechanism
-                      // A cast to 'any' is needed to make typescript accept this; 'flush' is defined
-                      // and added to ServerResponse by the 'compression' middleware:
-                      // http://expressjs.com/en/resources/middleware/compression.html
-                      if (sriRequest.outStream instanceof ServerResponse) {
-                        (sriRequest.outStream as any).flush();
-                      }
+                      httpResponseOf(sriRequest)?.flush();
                     }, resolvedSriConfig.streamingKeepAliveTimeoutMillis || 20000);
                   }
 
@@ -1651,32 +1678,9 @@ async function configure(app: Application, sriConfig: TSriConfig): Promise<TSriS
                     if (connectionMarkedNotReusable) {
                       return;
                     }
-                    const resp = sriRequest.outStream;
-                    if (!(resp instanceof ServerResponse)) {
-                      return;
-                    }
-                    const req = resp.req;
-                    if (!req || req.complete) {
-                      return; // body fully read: connection can be reused
-                    }
                     connectionMarkedNotReusable = true;
-                    if (!resp.headersSent) {
-                      // Node then closes the socket itself after the response
-                      resp.setHeader("Connection", "close");
-                    }
-                    // headers are often already sent (JSON streaming): close explicitly
-                    const closeSocket = () => {
-                      if (!req.complete && req.socket && !req.socket.destroyed) {
-                        req.socket.end(); // flushes the response, then closes
-                      }
-                    };
-                    // the handler may already have ended the response itself (binaryStream):
-                    // 'finish' has then already fired, so clean up right away
-                    if (resp.writableFinished) {
-                      closeSocket();
-                    } else {
-                      resp.once("finish", closeSocket);
-                    }
+                    // does nothing when the body was read completely
+                    httpResponseOf(sriRequest)?.closeConnection();
                   };
 
                   // A parser that failed by itself (busboy destroyed itself, or the handler
@@ -1714,7 +1718,7 @@ async function configure(app: Application, sriConfig: TSriConfig): Promise<TSriS
 
                   try {
                     // Wait for BOTH to settle: the transaction must not be rolled back / released
-                    // by expressWrapper before the handler has stopped using it.
+                    // by handleSriRequest before the handler has stopped using it.
                     const [handlerResult, pipelineResult] = await Promise.allSettled([
                       streamingHandlerPromise,
                       busBoyPipelinePromise,
@@ -1753,7 +1757,7 @@ async function configure(app: Application, sriConfig: TSriConfig): Promise<TSriS
 
                   // The client may have disconnected while the response was still draining:
                   // 'close' then resolves streamDonePromise, but the response never fully
-                  // arrived. Fail, so expressWrapper rolls back instead of committing.
+                  // arrived. Fail, so handleSriRequest rolls back instead of committing.
                   if (inStreamAborted()) {
                     throw clientAbortedSriError();
                   }
@@ -1925,7 +1929,7 @@ async function configure(app: Application, sriConfig: TSriConfig): Promise<TSriS
         // has no direct added value in case of single request.
         app[verb.toLowerCase()](
           route,
-          expressWrapper(func, config, mapping, streaming, isBatch, readOnly),
+          toExpressHandler(handleSriRequest(func, config, mapping, streaming, isBatch, readOnly)),
         );
       },
     );

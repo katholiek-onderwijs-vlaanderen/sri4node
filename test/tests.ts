@@ -103,6 +103,7 @@ describe("Sri4node PURE UNIT TESTS", () => {
   runTestIfNeeded("./common/test_objectUtils.ts");
   runTestIfNeeded("./common/test_routeMatcher.ts");
   runTestIfNeeded("./common/test_logging.ts");
+  runTestIfNeeded("./common/test_httpAdapter.ts");
   runTestIfNeeded("./common/test_streaming_abort.ts");
   runTestIfNeeded("./common/test_normalizeClientAbortError.ts");
 });

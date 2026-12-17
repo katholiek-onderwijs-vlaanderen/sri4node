@@ -3,6 +3,7 @@ import express from "express";
 import http from "http";
 import { AddressInfo } from "net";
 import { generateSriRequest } from "../../js/common";
+import { expressHttpRequest, expressHttpResponse } from "../../js/httpAdapter";
 import { TSriRequest } from "../../js/typeDefinitions";
 
 const streamingConfig = {
@@ -15,7 +16,13 @@ const streamingConfig = {
 async function startServer(onRequest: (sriRequest: TSriRequest) => void) {
   const app = express();
   app.post("/stream", (req, res) => {
-    onRequest(generateSriRequest(req, res, streamingConfig));
+    onRequest(
+      generateSriRequest(
+        expressHttpRequest(req, res),
+        expressHttpResponse(req, res),
+        streamingConfig,
+      ),
+    );
   });
   const server = await new Promise<http.Server>((resolve) => {
     const s = app.listen(0, () => resolve(s));

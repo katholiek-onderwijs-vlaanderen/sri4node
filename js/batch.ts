@@ -102,9 +102,9 @@ function matchHref(href: string, verb: THttpMethod): TMatchedHref {
  * Used to detect early (without executing a lot of stuff on the DB first)
  * if a batch is going to fail anyway along the way because of invalid urls etc.
  *
- * @param {TSriRequest} req
+ * @param req the HTTP request (its body and path)
  */
-function matchBatch(req) {
+function matchBatch(req: { body?: unknown; path: string }) {
   // Body of request is an array of objects with 'href', 'verb' and 'body' (see sri spec)
   const reqBody = req.body;
   const batchBase = req.path.split("/batch")[0];

@@ -1,7 +1,7 @@
 /* Internal utilities for sri4node */
 import { pEvent } from "./promiseUtils";
 import { URL } from "url";
-import type Express from "express";
+import { bindHttpResponse, TSriHttpRequest, TSriHttpResponse } from "./httpAdapter";
 import pgPromise, { IInitOptions } from "pg-promise";
 import { randomUUID as uuidv4 } from "crypto";
 import util from "util";
@@ -28,6 +28,7 @@ import {
   TInformationSchema,
   TResolvedLogDebug,
   TResolvedSriConfig,
+  TSriRequestBody,
 } from "./typeDefinitions";
 import url from "url";
 import EventEmitter from "events";
@@ -1199,8 +1200,8 @@ function getPgp() {
  * but I wanted to bring everything together in 1 function to make it easier to have an overview +
  * to make it easier to manage the stuff that is the same regardless of the mechanism.
  *
- * @param {object} expressRequest: needed for creating a basic SriRequest object
- * @param {object} expressResponse: needed for creating a basic SriRequest object
+ * @param {TSriHttpRequest} httpRequest: needed for creating a basic SriRequest object
+ * @param {TSriHttpResponse} httpResponse: needed for creating a basic SriRequest object
  *                  (if streaming mode = true)
  * @param {object} config: needed for creating a basic SriRequest object, of the form
  *                 { isBatchRequest: boolean, readOnly: boolean,
@@ -1216,8 +1217,8 @@ function getPgp() {
  * @returns {TSriRequest}
  */
 function generateSriRequest(
-  expressRequest: Express.Request | undefined = undefined,
-  expressResponse: Express.Response | any | undefined = undefined,
+  httpRequest: TSriHttpRequest | undefined = undefined,
+  httpResponse: TSriHttpResponse | undefined = undefined,
   basicConfig:
     | {
         isBatchRequest: boolean;
@@ -1336,20 +1337,20 @@ function generateSriRequest(
       isBatchPart: true,
     };
   }
-  if (expressRequest) {
+  if (httpRequest) {
     // a 'normal' request
     const generatedSriRequest: TSriRequest = {
       ...baseSriRequest,
 
-      path: expressRequest.path,
-      originalUrl: expressRequest.originalUrl,
-      query: expressRequest.query as Record<string, string>,
-      params: expressRequest.params,
-      httpMethod: expressRequest.method as THttpMethod,
+      path: httpRequest.path,
+      originalUrl: httpRequest.originalUrl,
+      query: httpRequest.query as Record<string, string>,
+      params: httpRequest.params,
+      httpMethod: httpRequest.method as THttpMethod,
 
-      headers: expressRequest.headers,
-      protocol: expressRequest.protocol,
-      body: expressRequest.body,
+      headers: httpRequest.headers,
+      protocol: httpRequest.protocol,
+      body: httpRequest.body as TSriRequestBody,
       isBatchPart: false,
       isBatchRequest: basicConfig?.isBatchRequest,
       readOnly: basicConfig?.readOnly,
@@ -1363,10 +1364,14 @@ function generateSriRequest(
     // this function synchronous as long as possible
     // ======================================================================
 
+    if (httpResponse) {
+      bindHttpResponse(generatedSriRequest, httpResponse);
+    }
+
     if (basicConfig?.isStreamingRequest) {
-      if (!expressResponse) {
+      if (!httpResponse) {
         throw Error(
-          "[generateSriRequest] basicConfig.isStreamingRequest is true, but expressResponse argument is missing",
+          "[generateSriRequest] basicConfig.isStreamingRequest is true, but httpResponse argument is missing",
         );
       }
       // use passthrough streams to avoid passing req and resp in sriRequest
@@ -1378,7 +1383,7 @@ function generateSriRequest(
         allowHalfOpen: false,
         emitClose: true,
       });
-      generatedSriRequest.inStream = expressRequest.pipe(inStream);
+      generatedSriRequest.inStream = httpRequest.bodyStream.pipe(inStream);
       // An abort can happen before the streaming handler has attached its listeners
       // (for example while transformRequest or beforeStreamingHandler is awaited).
       // Without a listener the 'error' event would crash the process. The error itself
@@ -1389,18 +1394,18 @@ function generateSriRequest(
       });
       // pipe() does not propagate a client abort: destroy inStream explicitly so
       // consumers get an 'error' instead of waiting forever for 'end'
-      expressRequest.on("close", () => {
-        if (!expressRequest.complete && !inStream.destroyed) {
+      httpRequest.onClose(() => {
+        if (!httpRequest.isComplete() && !inStream.destroyed) {
           // mark the request as cancelled before failing inStream
           generatedSriRequest.reqCancelled = true;
           // the marked error lets sri4node tell THIS failure apart from unrelated errors
           inStream.destroy(createClientAbortError());
         }
       });
-      generatedSriRequest.outStream = outStream.pipe(expressResponse);
-      generatedSriRequest.setHeader = (k, v) => expressResponse.set(k, v);
-      generatedSriRequest.setStatus = (s) => expressResponse.status(s);
-      generatedSriRequest.streamStarted = () => expressResponse.headersSent;
+      generatedSriRequest.outStream = outStream.pipe(httpResponse.writable);
+      generatedSriRequest.setHeader = (k, v) => httpResponse.setHeader(k, v);
+      generatedSriRequest.setStatus = (s) => httpResponse.setStatus(s);
+      generatedSriRequest.streamStarted = () => httpResponse.headersSent;
     }
     return generatedSriRequest;
   }
