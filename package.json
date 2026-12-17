@@ -51,6 +51,7 @@
     "pg-promise": "^11.15.0"
   },
   "devDependencies": {
+    "@hono/node-server": "^2.1.13",
     "@types/chai": "^4.3.0",
     "@types/mocha": "^9.0.0",
     "@types/node": "^26.6.6",
@@ -67,6 +68,7 @@
     "eslint-plugin-import": "^2.25.4",
     "expect.js": "^0.3.1",
     "form-data": "^4.0.0",
+    "hono": "^5.0.3",
     "iso-datestring-validator": "2.1.4",
     "lint-staged": "^15.2.2",
     "mocha": "^11.7.6",

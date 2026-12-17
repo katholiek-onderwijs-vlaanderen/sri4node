@@ -20,6 +20,7 @@ jobs:
         bun-version: [latest]
         postgres-version: [15-alpine, 18-alpine]
         module-type: [TS, CJS, ESM]
+        http-framework: [hono, express]
 
     steps:
       - uses: actions/checkout@v4
@@ -27,4 +28,4 @@ jobs:
         with:
           bun-version: ${{ matrix.bun-version }}
       - run: bun install --frozen-lockfile
-      - run: SRI4NODE_TESTS_POSTGRES_VERSION=${{ matrix.postgres-version }} SRI4NODE_TEST_MODULE_TYPE=${{ matrix.module-type }} bun run test
+      - run: SRI4NODE_TESTS_POSTGRES_VERSION=${{ matrix.postgres-version }} SRI4NODE_TEST_MODULE_TYPE=${{ matrix.module-type }} SRI4NODE_TEST_HTTP=${{ matrix.http-framework }} bun run test

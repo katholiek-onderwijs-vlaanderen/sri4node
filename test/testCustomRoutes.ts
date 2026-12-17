@@ -580,7 +580,12 @@ export default function (httpClient) {
         catchedErr = err;
       }
       assert.equal(catchedErr !== null, true, "expected a http error");
-      assert.equal((catchedErr as any).code, "UND_ERR_SOCKET", "expected a connection reset error");
+      // how the broken connection is reported depends on the server (Node.js or Bun.serve)
+      assert.include(
+        ["UND_ERR_SOCKET", "ECONNRESET"],
+        (catchedErr as any).code,
+        "expected a connection reset error",
+      );
 
       const partialBody = bufArr.toString();
       assert.equal(

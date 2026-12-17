@@ -8,6 +8,8 @@ context.serve();
 
 // External includes
 import express from "express";
+import { Hono } from "hono";
+import { serve as serveWithNode } from "@hono/node-server";
 import { getParentSriRequestFromRequestMap } from "../js/common";
 
 import {
@@ -19,6 +21,16 @@ import {
 } from "../js/typeDefinitions.js";
 import utils from "./utils";
 import { Server } from "http";
+
+/**
+ * The test server: express (SRI4NODE_TEST_HTTP=express) or Hono (the default),
+ * served by Bun.serve on Bun and by @hono/node-server on Node.js
+ */
+type TTestServer = Pick<Server, "close" | "closeAllConnections">;
+
+const testHttpFramework = process.env.SRI4NODE_TEST_HTTP === "express" ? "express" : "hono";
+
+declare const Bun: any;
 import { IDatabase, IMain } from "pg-promise";
 import { IClient } from "pg-promise/typescript/pg-subset";
 
@@ -210,22 +222,36 @@ async function serve(
   logdebug: TLogDebug,
   dummyLogger,
   resourceFiles,
-): Promise<{ server: Server; sriServerInstance: TSriServerInstance }> {
+): Promise<{ server: TTestServer; sriServerInstance: TSriServerInstance }> {
   const theConfig = config(sri4node, logdebug, dummyLogger, resourceFiles);
 
-  // Need to pass in express.js and node-postgress as dependencies.
-  const app = express();
-
-  const sriServerInstance = await sri4node.configure(sri4node.expressAdapter(app), theConfig);
-
-  try {
+  if (testHttpFramework === "express") {
+    const app = express();
+    const sriServerInstance = await sri4node.configure(sri4node.expressAdapter(app), theConfig);
     const server = await app.listen(port);
-    console.log(`Node app is running at localhost:${port}`);
+    console.log(`Node app (express) is running at localhost:${port}`);
     return { server, sriServerInstance };
-  } catch (error) {
-    console.log(`Node app failed to initialize: ${error}`);
-    process.exit(1);
   }
+
+  const app = new Hono({ strict: false });
+  const sriServerInstance = await sri4node.configure(sri4node.honoAdapter(app), theConfig);
+  if (typeof Bun !== "undefined") {
+    // idleTimeout 0: no timeout, the streaming tests have long gaps
+    const bunServer = Bun.serve({ port, fetch: app.fetch, idleTimeout: 0 });
+    console.log(`Node app (hono on Bun.serve) is running at localhost:${port}`);
+    const server = {
+      close: (callback?: (err?: Error) => void) => {
+        bunServer.stop(true).then(() => callback?.(), callback);
+      },
+      closeAllConnections: () => {},
+    } as unknown as TTestServer;
+    return { server, sriServerInstance };
+  }
+  const server = await new Promise<Server>((resolve) => {
+    const s = serveWithNode({ fetch: app.fetch, port }, () => resolve(s as Server));
+  });
+  console.log(`Node app (hono on @hono/node-server) is running at localhost:${port}`);
+  return { server, sriServerInstance };
 }
 
 function getConfiguration() {
@@ -237,3 +263,4 @@ function getConfiguration() {
 }
 
 export { config, serve, getConfiguration };
+export type { TTestServer };

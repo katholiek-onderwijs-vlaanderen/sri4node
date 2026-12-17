@@ -3,6 +3,7 @@ import url from "url";
 import { JsonStreamStringify } from "json-stream-stringify";
 import EventEmitter from "events";
 import { getReqId } from "./requestContext";
+import { httpResponseOf } from "./httpAdapter";
 import { IDatabase } from "pg-promise";
 
 import { applyHooks } from "./hooks";
@@ -487,7 +488,10 @@ const batchOperationStreaming: TSriRequestHandlerForBatch = async (
       if (reqId !== undefined) {
         sriRequest.setHeader("vsko-req-id", reqId);
       }
-      if (sriRequest.headers["request-server-timing"]) {
+      if (
+        sriRequest.headers["request-server-timing"] &&
+        httpResponseOf(sriRequest)?.supportsTrailers !== false
+      ) {
         sriRequest.setHeader("Trailer", "Server-Timing");
       }
       sriRequest.setHeader("Content-Type", "application/json; charset=utf-8");

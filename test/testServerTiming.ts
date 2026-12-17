@@ -84,6 +84,14 @@ export default function (httpClient: THttpClient) {
         streaming: true,
       });
 
+      if (process.env.SRI4NODE_TEST_HTTP !== "express") {
+        // Hono (Fetch API) cannot send trailers: then no trailer may be announced either
+        assert.strictEqual(response.headers["trailer"], undefined);
+        for await (const _data of response.body) {
+          // just throw away data
+        }
+        return;
+      }
       // Do not check response.trailers here: undici keeps reading the socket in the background and
       // fills in the trailers object as soon as the response is complete, so for a small response the
       // trailers can already be present before the body is consumed (flaky on slow CI runners).

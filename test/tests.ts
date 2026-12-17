@@ -115,7 +115,7 @@ describe("Sri4node VALIDATION AT STARTUP TESTS", function () {
 describe("Sri4node SERVER TESTS", function () {
   this.timeout(0);
   interface ITestContext {
-    server: Server | null;
+    server: context.TTestServer | null;
     sriServerInstance: TSriServerInstance | null;
   }
   const testContext: ITestContext = {

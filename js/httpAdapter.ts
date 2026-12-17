@@ -48,6 +48,8 @@ export type TSriHttpResponse = {
   flushHeaders(): void;
   /** pushes buffered output (for example of a compression layer) to the client */
   flush(): void;
+  /** false when the framework cannot send trailers (then addTrailers does nothing) */
+  readonly supportsTrailers: boolean;
   addTrailers(trailers: Record<string, string>): void;
   write(chunk: string | Buffer): boolean;
   end(chunk?: string | Buffer): void;
@@ -190,6 +192,7 @@ const expressHttpResponse = (req: Request, resp: Response): TSriHttpResponse => 
       flush.call(resp);
     }
   },
+  supportsTrailers: true,
   addTrailers: (trailers) => resp.addTrailers(trailers),
   write: (chunk) => resp.write(chunk),
   end: (chunk) => {

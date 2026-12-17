@@ -87,6 +87,7 @@ import * as regularResource from "./js/regularResource";
 import * as utilLib from "./js/utilLib";
 import { overloadProtectionFactory } from "./js/overloadProtection";
 import { getReqId, runInRequestContext } from "./js/requestContext";
+import { honoAdapter } from "./js/honoAdapter";
 import {
   expressAdapter,
   TSriHttpAdapter,
@@ -781,7 +782,7 @@ async function configure(
 ): Promise<TSriServerInstance> {
   if (typeof (http as Partial<TSriHttpAdapter>)?.useJsonBodyParser !== "function") {
     throw new Error(
-      "[sri4node] the first argument of configure() must be an HTTP adapter, for example sri4node.expressAdapter(app)",
+      "[sri4node] the first argument of configure() must be an HTTP adapter, for example sri4node.honoAdapter(app) or sri4node.expressAdapter(app)",
     );
   }
 
@@ -1601,7 +1602,9 @@ async function configure(
                     // sent but waits for the first non-empty chunk. So flush them explicitly first
                     // (after the empty write, flushHeaders would do nothing on Bun).
                     httpResponseOf(sriRequest)?.flushHeaders();
-                    sriRequest.outStream.write("");
+                    // Some servers (Bun.serve) only send the headers with the first non-empty
+                    // chunk: start with whitespace, which is allowed before a JSON value.
+                    sriRequest.outStream.write(" ");
 
                     keepAliveTimer = setInterval(() => {
                       sriRequest.outStream.write(" ");
@@ -1956,6 +1959,7 @@ async function configure(
 export {
   configure,
   expressAdapter,
+  honoAdapter,
   debugAnyChannelAllowed as debug, // debugAnyChannelAllowed(ch, msg) => debug(null, ch, msg)
   error,
   queryUtils,
