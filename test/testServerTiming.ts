@@ -28,6 +28,24 @@ export default function (httpClient: THttpClient) {
       );
     });
 
+    it("batch should report the body parsing time", async () => {
+      const batch = [[{ href: "/cities/38002", verb: "GET" }]];
+      const response = await httpClient.put({
+        path: "/batch",
+        body: batch,
+        headers: requestServerTimingHdr,
+      });
+      assert.match(response.headers["server-timing"] as string, /(^|, )body-parsing;dur=/);
+    });
+
+    it("a get without a body should not report body parsing", async () => {
+      const response = await httpClient.get({
+        path: "/cities/38002",
+        headers: requestServerTimingHdr,
+      });
+      assert.doesNotMatch(response.headers["server-timing"] as string, /body-parsing/);
+    });
+
     it("batch", async () => {
       const batch = [
         [

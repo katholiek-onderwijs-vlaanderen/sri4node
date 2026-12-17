@@ -1,7 +1,7 @@
 /* Internal utilities for sri4node */
 import { pEvent } from "./promiseUtils";
 import { URL } from "url";
-import Express, { Application, Request, Response } from "express";
+import type Express from "express";
 import pgPromise, { IInitOptions } from "pg-promise";
 import monitor from "pg-monitor";
 import { randomUUID as uuidv4 } from "crypto";
@@ -34,7 +34,6 @@ import url from "url";
 import EventEmitter from "events";
 import path from "path";
 import { getReqId } from "./requestContext";
-import * as emt from "./express-middleware-timer";
 import type { JSONSchema4 } from "json-schema";
 import { IClient } from "pg-promise/typescript/pg-subset";
 import { originalConsole } from "./consoleProxy";
@@ -352,11 +351,6 @@ function getParentSriRequest(sriRequest: TSriRequest, recurse = false) {
     : sriRequest;
 }
 
-function installEMT(app: Application) {
-  app.use(emt.init());
-  return emt;
-}
-
 function setServerTimingHdr(sriRequest: TSriRequest, property, value) {
   const parentSriRequest = getParentSriRequest(sriRequest);
   if ((parentSriRequest as TSriRequest).serverTiming === undefined) {
@@ -366,24 +360,6 @@ function setServerTimingHdr(sriRequest: TSriRequest, property, value) {
     parentSriRequest.serverTiming[property] = value;
   } else {
     parentSriRequest.serverTiming[property] += value;
-  }
-}
-
-function emtReportToServerTiming(req: Request, res: Response, sriRequest: TSriRequest) {
-  try {
-    const report = emt.calculate(req, res);
-    Object.keys(report.timers).forEach((timer) => {
-      const duration = report.timers[timer].took;
-      if (duration > 0 && timer !== "express-wrapper") {
-        setServerTimingHdr(sriRequest, timer, duration);
-      }
-    });
-  } catch (err) {
-    error({
-      msg: "[emtReportToServerTiming] it does not work anymore",
-      error: errorToLogObject(err),
-    });
-    throw err;
   }
 }
 
@@ -1536,9 +1512,7 @@ export {
   error,
   errorToLogObject,
   getParentSriRequest,
-  installEMT,
   setServerTimingHdr,
-  emtReportToServerTiming,
   createDebugLogConfigObject,
   handleRequestDebugLog,
   urlToTypeAndKey,

@@ -41,8 +41,6 @@ import {
   getPgp,
   handleRequestDebugLog,
   createDebugLogConfigObject,
-  installEMT,
-  emtReportToServerTiming,
   generateSriRequest,
   urlToTypeAndKey,
   parseResource,
@@ -352,12 +350,37 @@ const handleRequest = async (
   return result;
 };
 
+/**
+ * Wraps a body parsing middleware to measure how long it takes to receive and parse the body.
+ * The duration is stored in res.locals and reported as 'body-parsing' in Server-Timing.
+ */
+const timeBodyParsing =
+  (bodyParser: (req: Request, res: Response, next: (err?: unknown) => void) => void) =>
+  (req: Request, res: Response, next: (err?: unknown) => void) => {
+    const hasBody =
+      req.headers["transfer-encoding"] !== undefined ||
+      (req.headers["content-length"] !== undefined && req.headers["content-length"] !== "0");
+    if (!hasBody) {
+      next();
+      return;
+    }
+    const start = performance.now();
+    bodyParser(req, res, (err?: unknown) => {
+      res.locals.sri4nodeBodyParsingMs = performance.now() - start;
+      next(err);
+    });
+  };
+
 const handleServerTiming = async (req, resp, sriRequest: TSriRequest) => {
   const logEnabled = isLogChannelEnabled("server-timing");
   const hdrEnable = sriRequest.headers?.["request-server-timing"] !== undefined;
   let serverTiming = "";
   if ((logEnabled || hdrEnable) && sriRequest.serverTiming !== undefined) {
-    emtReportToServerTiming(req, resp, sriRequest);
+    // measured by the timeBodyParsing middleware (cfr. configure)
+    const bodyParsingMs = resp?.locals?.sri4nodeBodyParsingMs;
+    if (typeof bodyParsingMs === "number") {
+      setServerTimingHdr(sriRequest, "body-parsing", bodyParsingMs);
+    }
     const notNullEntries = Object.entries(sriRequest.serverTiming).filter(
       ([_property, value]) => (value as number) > 0,
     );
@@ -1101,21 +1124,16 @@ async function configure(app: Application, sriConfig: TSriConfig): Promise<TSriS
       }
     });
 
-    const emt = installEMT(app);
-
     if (resolvedSriConfig.forceSecureSockets) {
       // All URLs force SSL and allow cross origin access.
       app.use(forceSecureSockets);
     }
 
-    app.use(emt.instrument(compression(), "mw-compression"));
-    app.use(
-      emt.instrument(
-        express.json({ limit: resolvedSriConfig.bodyParserLimit, strict: false }),
-        "mw-bodyparser",
-      ),
-    );
+    app.use(compression());
     // use option 'strict: false' to allow also valid JSON like a single boolean
+    app.use(
+      timeBodyParsing(express.json({ limit: resolvedSriConfig.bodyParserLimit, strict: false })),
+    );
 
     // the logging routes are not protected by any security plugin, so they can only be used
     // with the secret from the configuration
@@ -1907,10 +1925,7 @@ async function configure(app: Application, sriConfig: TSriConfig): Promise<TSriS
         // has no direct added value in case of single request.
         app[verb.toLowerCase()](
           route,
-          emt.instrument(
-            expressWrapper(func, config, mapping, streaming, isBatch, readOnly),
-            "express-wrapper",
-          ),
+          expressWrapper(func, config, mapping, streaming, isBatch, readOnly),
         );
       },
     );
