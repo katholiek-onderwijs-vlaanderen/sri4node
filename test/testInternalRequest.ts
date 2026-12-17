@@ -2,7 +2,7 @@
 import assert from "assert";
 import { THttpClient } from "./httpClient";
 
-module.exports = function (httpClient: THttpClient) {
+export default function (httpClient: THttpClient) {
   describe("test call via internal interface on protected resource", () => {
     describe("without authentication", () => {
       it("should fail", async () => {
@@ -24,4 +24,4 @@ module.exports = function (httpClient: THttpClient) {
       });
     });
   });
-};
+}

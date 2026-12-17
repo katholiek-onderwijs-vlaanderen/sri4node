@@ -2,7 +2,7 @@
 import assert from "assert";
 import { THttpClient } from "./httpClient";
 
-module.exports = function (httpClient: THttpClient) {
+export default function (httpClient: THttpClient) {
   describe("utils.addReferencingResources ", () => {
     describe("on afterread /persons", () => {
       it("should include related transactions", async () => {
@@ -114,4 +114,4 @@ module.exports = function (httpClient: THttpClient) {
       });
     });
   });
-};
+}

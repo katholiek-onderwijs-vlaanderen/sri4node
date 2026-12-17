@@ -2,7 +2,7 @@ import { TResourceDefinition } from "../../sri4node";
 import * as Sri4Node from "../../index";
 
 // Messages relations
-module.exports = function (sri4node: typeof Sri4Node) {
+export default function (sri4node: typeof Sri4Node) {
   const $s = sri4node.schemaUtils;
   const r: TResourceDefinition = {
     type: "/personrelations",
@@ -71,4 +71,4 @@ module.exports = function (sri4node: typeof Sri4Node) {
     },
   };
   return r;
-};
+}

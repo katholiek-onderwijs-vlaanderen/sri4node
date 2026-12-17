@@ -2,7 +2,7 @@
 import { assert } from "chai";
 import { THttpClient } from "../httpClient";
 
-module.exports = function (httpClient: THttpClient) {
+export default function (httpClient: THttpClient) {
   describe("Generic Filters", () => {
     describe("Overlaps", () => {
       describe("Array fields", () => {
@@ -203,4 +203,4 @@ module.exports = function (httpClient: THttpClient) {
       });
     });
   });
-};
+}

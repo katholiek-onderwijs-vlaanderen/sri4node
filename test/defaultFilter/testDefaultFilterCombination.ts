@@ -2,7 +2,7 @@
 import { assert } from "chai";
 import { THttpClient } from "../httpClient";
 
-module.exports = function (httpClient: THttpClient) {
+export default function (httpClient: THttpClient) {
   describe("Generic Filters", () => {
     describe("Combination match", () => {
       it("should find resources with a combined match", async () => {
@@ -39,4 +39,4 @@ module.exports = function (httpClient: THttpClient) {
       });
     });
   });
-};
+}

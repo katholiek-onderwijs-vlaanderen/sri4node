@@ -4,7 +4,7 @@ import { assert } from "chai";
 import { debug } from "../js/common";
 import { THttpClient } from "./httpClient";
 
-module.exports = function (httpClient: THttpClient) {
+export default function (httpClient: THttpClient) {
   describe("JSONB support", function () {
     it("should allow reading JSON column as objects", async function () {
       const response = await httpClient.get({
@@ -63,4 +63,4 @@ module.exports = function (httpClient: THttpClient) {
       });
     });
   });
-};
+}

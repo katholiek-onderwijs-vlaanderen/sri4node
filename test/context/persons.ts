@@ -11,7 +11,7 @@ import { SriError, TResourceDefinition } from "../../js/typeDefinitions";
 import * as Sri4Node from "../../index";
 import { errorsSeenByHook, uploadFileArrived, streamingHandlerFinished } from "./sharedTestState";
 
-module.exports = function (sri4node: typeof Sri4Node) {
+export default function (sri4node: typeof Sri4Node) {
   const isHrefAPermalink = function (href) {
     return href.match(
       /^\/[a-z/]*\/([a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12})$/,
@@ -747,4 +747,4 @@ module.exports = function (sri4node: typeof Sri4Node) {
     afterDelete: [checkMe, checkElements, failOnBadUser, forbidUser],
   };
   return r;
-};
+}

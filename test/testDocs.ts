@@ -4,7 +4,7 @@ import { assert } from "chai";
 
 import { THttpClient } from "./httpClient";
 
-module.exports = function (httpClient: THttpClient) {
+export default function (httpClient: THttpClient) {
   describe("Docs", () => {
     it("should return general API documentation", async () => {
       const response = await httpClient.get({ path: "/docs" });
@@ -60,4 +60,4 @@ module.exports = function (httpClient: THttpClient) {
       assert.isAbove(response.body.indexOf("footer"), 0);
     });
   });
-};
+}

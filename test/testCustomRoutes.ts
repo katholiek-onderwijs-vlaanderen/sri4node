@@ -10,7 +10,7 @@ import http from "http";
 
 import { waitForUploadFile, waitForHandlerFinished } from "./context/sharedTestState";
 
-module.exports = function (httpClient) {
+export default function (httpClient) {
   describe("Custom routes", () => {
     /**
      * Sends an unfinished multipart upload on a keep-alive agent (maxSockets 1) WITHOUT ever
@@ -835,4 +835,4 @@ module.exports = function (httpClient) {
       });
     });
   });
-};
+}

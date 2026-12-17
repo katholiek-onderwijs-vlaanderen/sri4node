@@ -1,7 +1,7 @@
 import assert from "assert";
 import { THttpClient } from "./httpClient";
 
-module.exports = (httpClient: THttpClient) => {
+export default (httpClient: THttpClient) => {
   describe("reqID", () => {
     it("single get - check for reqId presence", async () => {
       const response = await httpClient.get({ path: "/cities/38002" });

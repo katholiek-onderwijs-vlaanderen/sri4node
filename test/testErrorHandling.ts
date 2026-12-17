@@ -6,7 +6,7 @@ import sleep from "await-sleep";
 import { TSriServerInstance } from "../js/typeDefinitions";
 import { THttpClient } from "./httpClient";
 
-module.exports = function (
+export default function (
   httpClient: THttpClient,
   testContext: { server: null | Server; sriServerInstance: null | TSriServerInstance },
 ) {
@@ -181,4 +181,4 @@ module.exports = function (
       );
     });
   });
-};
+}

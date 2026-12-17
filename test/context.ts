@@ -45,7 +45,13 @@ function config(
       connectionInitSql: 'INSERT INTO "db_connections" DEFAULT VALUES RETURNING *;',
     },
 
-    resources: resourceFiles.map((file) => require(file)(sri4node)),
+    resources: resourceFiles.map((file) => {
+      // eslint-disable-next-line @typescript-eslint/no-var-requires
+      const imported = require(file);
+      // the resource files have a default export (a factory that takes sri4node)
+      const factory = typeof imported === "function" ? imported : imported.default;
+      return factory(sri4node);
+    }),
 
     startUp: [
       async (db: IDatabase<unknown, IClient>, pgp: IMain) => {

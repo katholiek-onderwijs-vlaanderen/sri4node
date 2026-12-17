@@ -5,7 +5,7 @@ import { randomUUID as uuidv4 } from "crypto";
 import { debug } from "../js/common";
 import { THttpClient } from "./httpClient";
 
-module.exports = function (httpClient: THttpClient) {
+export default function (httpClient: THttpClient) {
   const communityDendermonde = "/communities/8bf649b4-c50a-4ee9-9b02-877aa0a71849";
   const personSabine = "/persons/9abe4102-6a29-4978-991e-2a30655030e6";
 
@@ -593,4 +593,4 @@ module.exports = function (httpClient: THttpClient) {
       });
     });
   });
-};
+}

@@ -7,7 +7,7 @@ import * as context from "./context";
 import { TSriServerInstance } from "../sri4node";
 import { customEnumArrayParser } from "./context/sharedTestState";
 
-module.exports = function (testContext: { sriServerInstance: null | TSriServerInstance }) {
+export default function (testContext: { sriServerInstance: null | TSriServerInstance }) {
   describe("Information Schema", () => {
     it("should correctly show text columns", async () => {
       const configuration = context.getConfiguration();
@@ -99,4 +99,4 @@ module.exports = function (testContext: { sriServerInstance: null | TSriServerIn
         });
     });
   });
-};
+}

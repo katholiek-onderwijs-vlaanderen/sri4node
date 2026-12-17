@@ -2,7 +2,7 @@
 import { assert } from "chai";
 import { THttpClient } from "../httpClient";
 
-module.exports = function (httpClient: THttpClient) {
+export default function (httpClient: THttpClient) {
   describe("Relations Filters", () => {
     describe("Persons resource referenced has no type property", () => {
       it("should fail with error message", async () => {
@@ -12,4 +12,4 @@ module.exports = function (httpClient: THttpClient) {
       });
     });
   });
-};
+}

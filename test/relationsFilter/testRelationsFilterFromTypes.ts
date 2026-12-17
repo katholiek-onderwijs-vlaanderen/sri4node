@@ -2,7 +2,7 @@
 import { assert } from "chai";
 import { THttpClient } from "../httpClient";
 
-module.exports = function (httpClient: THttpClient) {
+export default function (httpClient: THttpClient) {
   describe("Relations Filters", () => {
     describe("From types match", () => {
       it("should find relations where from resource is of type", async () => {
@@ -32,4 +32,4 @@ module.exports = function (httpClient: THttpClient) {
       });
     });
   });
-};
+}

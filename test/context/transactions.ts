@@ -2,7 +2,7 @@ import pMap from "p-map";
 import { TResourceDefinition } from "../../sri4node";
 import * as Sri4Node from "../../index";
 
-module.exports = function (sri4node: typeof Sri4Node) {
+export default function (sri4node: typeof Sri4Node) {
   const $m = sri4node.mapUtils;
   const $s = sri4node.schemaUtils;
 
@@ -91,4 +91,4 @@ module.exports = function (sri4node: typeof Sri4Node) {
     ],
   };
   return r;
-};
+}

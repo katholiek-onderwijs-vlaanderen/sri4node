@@ -4,7 +4,7 @@ import { randomUUID as uuidv4 } from "crypto";
 import _ from "lodash";
 import { THttpClient } from "./httpClient";
 
-module.exports = function (httpClient: THttpClient) {
+export default function (httpClient: THttpClient) {
   function generateRandomCommunity(key) {
     return {
       key: key,
@@ -135,4 +135,4 @@ module.exports = function (httpClient: THttpClient) {
     //     })
     // });
   });
-};
+}

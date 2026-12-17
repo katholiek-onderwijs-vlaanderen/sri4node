@@ -1,7 +1,7 @@
 import { TResourceDefinition } from "../../sri4node";
 import * as Sri4Node from "../../index";
 
-module.exports = function (sri4node: typeof Sri4Node) {
+export default function (sri4node: typeof Sri4Node) {
   const $m = sri4node.mapUtils;
   const $s = sri4node.schemaUtils;
   const $q = sri4node.queryUtils;
@@ -107,4 +107,4 @@ module.exports = function (sri4node: typeof Sri4Node) {
     afterUpdate: [validateMoreThan("amount", 10), validateMoreThan("amount", 20)],
   };
   return r;
-};
+}

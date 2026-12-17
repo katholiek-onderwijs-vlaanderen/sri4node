@@ -2,7 +2,7 @@ import { randomUUID as uuidv4 } from "crypto";
 import { THttpMethod, TResourceDefinition } from "../../sri4node";
 import * as Sri4Node from "../../index";
 
-module.exports = function (sri4node: typeof Sri4Node): TResourceDefinition {
+export default function (sri4node: typeof Sri4Node): TResourceDefinition {
   const doBeforeHook = async (tx, sriRequest, operation) => {
     await tx.none(
       `INSERT INTO hooktests VALUES ('${uuidv4()}', '${sriRequest.id}', '${operation}');`,
@@ -146,4 +146,4 @@ module.exports = function (sri4node: typeof Sri4Node): TResourceDefinition {
     ],
   };
   return r;
-};
+}

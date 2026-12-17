@@ -2,7 +2,7 @@
 import assert from "assert";
 import { THttpClient } from "./httpClient";
 
-module.exports = function (httpClient: THttpClient) {
+export default function (httpClient: THttpClient) {
   describe("isPartOf", () => {
     it("should fail on missing resource A", async () => {
       const response = await httpClient.post({
@@ -223,4 +223,4 @@ module.exports = function (httpClient: THttpClient) {
       assert.equal(response.body.length, 1);
     });
   });
-};
+}

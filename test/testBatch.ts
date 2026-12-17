@@ -20,7 +20,7 @@ import { THttpClient } from "./httpClient";
  *   to make sure a simple single-array batch is executed IN SEQUENCE as everybody would expect !!!
  *
  */
-module.exports = function (httpClient: THttpClient) {
+export default function (httpClient: THttpClient) {
   const communityDendermonde = "/communities/8bf649b4-c50a-4ee9-9b02-877aa0a71849";
   const communityHamme = "/communities/1edb2754-8481-4996-ae5b-ec33c903ee4d";
   const personSabine = "/persons/9abe4102-6a29-4978-991e-2a30655030e6";
@@ -1690,4 +1690,4 @@ module.exports = function (httpClient: THttpClient) {
       assert.strictEqual(responsePut2.status, 409);
     });
   });
-};
+}

@@ -22,6 +22,17 @@ You will also want to install Express.js :
 
 Express.js is _technically_ not a dependency (as in npm dependencies) of sri4node. But you need to pass it in when configuring. This allows you to keep full control over the order of registering express middleware.
 
+## Bun (experimental)
+
+sri4node also runs on [Bun](https://bun.sh) instead of Node.js. Every script in package.json works with both package managers, so for development you can use `bun install`, `bun run build:esbuild` and `bun run test` instead of their npm equivalents. With Bun the tests run on the Bun runtime, and Bun runs the TypeScript sources itself (no ts-node or tsx).
+
+Differences with Node.js that matter for sri4node and its tests:
+
+- An empty `res.write("")` does not send the response headers on Bun. sri4node calls `res.flushHeaders()` before it starts a streaming response, so the client gets the headers right away on both runtimes.
+- A bare `import "undici"` gives Bun's built-in stub instead of the undici package, so the test http client imports `undici/index.js`.
+- `console.log` does not go through `process.stdout.write` on Bun. The logging tests capture stdout, so `test/bunConsoleShim.ts` routes the console through the process streams when the tests run on Bun.
+- Bun does not allow `import` and `module.exports` in the same file, so the test files use `export default`.
+
 # Logging
 
 Logging can be enabled in the sri4node configuration by specifying the `logdebug` property. This property should be defined as an object with following fields:

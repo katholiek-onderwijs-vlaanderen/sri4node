@@ -1,7 +1,7 @@
 import assert from "assert";
 import { THttpClient } from "./httpClient";
 
-module.exports = function (httpClient: THttpClient) {
+export default function (httpClient: THttpClient) {
   const requestServerTimingHdr = {
     "Request-Server-Timing": "true",
   };
@@ -90,4 +90,4 @@ module.exports = function (httpClient: THttpClient) {
       );
     });
   });
-};
+}

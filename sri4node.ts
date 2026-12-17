@@ -1605,6 +1605,15 @@ async function configure(app: Application, sriConfig: TSriConfig): Promise<TSriS
                     // after an upgrade of JsonStreamStringify, we seem to have to call this
                     // to make sure the headers will be sent already (even if nothing is
                     // written to the stream yet)
+                    // An empty write does not send the headers on every runtime: Bun marks them as
+                    // sent but waits for the first non-empty chunk. So flush them explicitly first
+                    // (after the empty write, flushHeaders would do nothing on Bun).
+                    if (
+                      sriRequest.outStream instanceof ServerResponse &&
+                      !sriRequest.outStream.headersSent
+                    ) {
+                      sriRequest.outStream.flushHeaders();
+                    }
                     sriRequest.outStream.write("");
 
                     keepAliveTimer = setInterval(() => {

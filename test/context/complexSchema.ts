@@ -6,7 +6,7 @@ import * as Sri4Node from "../../index";
  * This one returns a schema containing oneOf, anyOf or allOf, tomake sure that
  * more complex schema's are also supported.
  */
-module.exports = function (sri4node: typeof Sri4Node): TResourceDefinition {
+export default function (sri4node: typeof Sri4Node): TResourceDefinition {
   const $s = sri4node.schemaUtils;
 
   const r: TResourceDefinition = {
@@ -88,4 +88,4 @@ module.exports = function (sri4node: typeof Sri4Node): TResourceDefinition {
     },
   };
   return r;
-};
+}

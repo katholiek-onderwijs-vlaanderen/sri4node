@@ -2,7 +2,7 @@
 import assert from "assert";
 import { THttpClient } from "./httpClient";
 
-module.exports = function (httpClient: THttpClient) {
+export default function (httpClient: THttpClient) {
   describe("query parameters", () => {
     describe("that use a CTE", () => {
       it("to limit to a single key, should only return 1 row.", async () => {
@@ -54,4 +54,4 @@ module.exports = function (httpClient: THttpClient) {
     //   });
     // });
   });
-};
+}

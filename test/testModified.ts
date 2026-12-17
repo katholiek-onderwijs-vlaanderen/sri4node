@@ -17,7 +17,7 @@ function generateRandomAllDatatypes(key) {
   };
 }
 
-module.exports = function (httpClient: THttpClient) {
+export default function (httpClient: THttpClient) {
   describe("Modify resource", () => {
     it("it should have the field created with a valid timestamp", async () => {
       const response = await httpClient.get({
@@ -305,4 +305,4 @@ module.exports = function (httpClient: THttpClient) {
       assert.equal(resultPut2.status, 200);
     });
   });
-};
+}

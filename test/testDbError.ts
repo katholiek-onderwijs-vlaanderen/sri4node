@@ -32,7 +32,7 @@ async function breakDbConnections(sriServerInstance: TSriServerInstance | null) 
   );
 }
 
-module.exports = function (
+export default function (
   httpClient,
   testContext: { server: null | Server; sriServerInstance: null | TSriServerInstance },
 ) {
@@ -106,4 +106,4 @@ module.exports = function (
       assert.equal(response2.body.name, "LETS, Regio Dendermonde");
     });
   });
-};
+}

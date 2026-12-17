@@ -2,7 +2,7 @@
 import { assert } from "chai";
 import { THttpClient } from "../httpClient";
 
-module.exports = function (httpClient: THttpClient) {
+export default function (httpClient: THttpClient) {
   describe("Generic Filters", () => {
     describe("Json fields", () => {
       it("should find resources by a property inside a json column", async () => {
@@ -31,4 +31,4 @@ module.exports = function (httpClient: THttpClient) {
       });
     });
   });
-};
+}

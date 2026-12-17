@@ -4,7 +4,7 @@ import sinon from "ts-sinon";
 
 const sinonSandbox = sinon.createSandbox();
 
-module.exports = (sri4nodeHolder: { sri4node: any }, port, logdebug, dummyLogger) => {
+export default (sri4nodeHolder: { sri4node: any }, port, logdebug, dummyLogger) => {
   describe("Sri4node SCHEMA VALIDATION", function () {
     this.timeout(0);
     let server: any = null;

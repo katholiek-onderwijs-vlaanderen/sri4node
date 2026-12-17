@@ -1,6 +1,6 @@
 import { TResourceDefinition } from "../../sri4node";
 
-module.exports = function (sri4node, _extra) {
+export default function (sri4node, _extra) {
   const $s = sri4node.schemaUtils;
   const r: TResourceDefinition = {
     type: "/table",
@@ -22,4 +22,4 @@ module.exports = function (sri4node, _extra) {
     },
   };
   return r;
-};
+}

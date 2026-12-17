@@ -3,15 +3,40 @@
 ### because it is easier to write shell scripts here than in the package.json file.
 ### The scripts are called by running `npm run <script-name>`.
 ### Every script in package.json should contain the same code:
-###   "script-name": ". \"$(npm prefix)/package.json.scripts.sh\" && $( echo ${npm_lifecycle_event} | tr ':' '_' )"
+###   "script-name": ". \"$(dirname \"$npm_package_json\")/package.json.scripts.sh\" && $( echo ${npm_lifecycle_event} | tr ':' '_' )"
 ### Let me explain this:
 ###  * . will source this file
-###  * npm prefix will make sure we'll read it relative to the root of the project
+###  * $(dirname "$npm_package_json") will make sure we'll read it relative to the root of the project
 ###  * $( echo ${npm_lifecycle_event} | tr ':' '_' )
 ###    will call the function with the same name as the current script name (${npm_lifecycle_event})
 ###    but it will replace any colons with an underscore to translate the script name
 ###    into a valid POSIX shell function name
+###
+### All scripts work with both npm and Bun ('npm run test' or 'bun run test'):
+###  * the project root comes from ${npm_package_json}, which both set
+###  * ${PM} is the package manager that started the script, so nested scripts
+###    are run with the same one ('bun run' sets a user agent that starts with 'bun/')
+###  * ${RUNTIME} is the matching JavaScript runtime (node or bun)
 ################################################################################
+
+case "${npm_config_user_agent}" in
+  bun/*) PM=bun; RUNTIME=bun ;;
+  *) PM=npm; RUNTIME=node ;;
+esac
+PROJECT_ROOT="$(dirname "${npm_package_json}")"
+
+# run_mocha -> runs the test suite with mocha on ${RUNTIME}, extra arguments are passed to mocha
+run_mocha() {
+  if [ "${RUNTIME}" = 'bun' ]; then
+    # Bun runs TypeScript itself: no ts-node or tsx needed,
+    # so skip .mocharc.yml (which loads tsx) and pass its timeout here.
+    # bunConsoleShim must be loaded before sri4node, cfr. the comment in that file.
+    bun ./node_modules/.bin/mocha --no-config --timeout 10000 --exit \
+      --require ./test/bunConsoleShim.ts ./test/tests.ts "$@"
+  else
+    TS_NODE_PROJECT=tsconfig.test.json ./node_modules/.bin/mocha --exit --require ts-node/register ./test/tests.ts "$@"
+  fi
+}
 
 # prepare -> will set the git core.hooksPath to ./git-hooks
 prepare() {
@@ -22,12 +47,12 @@ prepare() {
     esac 
   )
   ( 
-    [ "$(ls ./dist)" = "" ] && npm run build:esbuild && touch ./dist/CREATED_BY_NPM_PREPARE ) || echo "[sri4node prepare script] dist/ folder already exists"
+    [ "$(ls ./dist)" = "" ] && ${PM} run build:esbuild && touch ./dist/CREATED_BY_NPM_PREPARE ) || echo "[sri4node prepare script] dist/ folder already exists"
 }
 
 # prebuild -> will clean the dist folder
 prebuild() {
-  npm run clean
+  ${PM} run clean
 }
 
 # build -> will build the project using tsc
@@ -37,7 +62,7 @@ build(){
 
 # build:esbuild -> will build the project using esbuild
 build_esbuild() {
-  node esbuild.config.js && tsc --emitDeclarationOnly --declaration
+  ${RUNTIME} esbuild.config.js && tsc --emitDeclarationOnly --declaration
 }
 
 # clean -> will remove the dist folder
@@ -47,12 +72,12 @@ clean() {
 
 # pretest:old -> will clean the dist folder, create the ./dist/js folder and run the postbuild script
 pretest_old() {
-  npm run clean && mkdir -p ./dist/js && npm run postbuild && (npm run test:cleanup || /bin/true)
+  ${PM} run clean && mkdir -p ./dist/js && ${PM} run postbuild && (${PM} run test:cleanup || /bin/true)
 }
 
 # pretest -> will build the project using esbuild and run the test:cleanup script
 pretest() {
-  npm run build:esbuild && (npm run test:cleanup || /bin/true)
+  ${PM} run build:esbuild && (${PM} run test:cleanup || /bin/true)
 }
 
 # test -> will run the tests
@@ -62,11 +87,11 @@ test() {
     echo "$PICK\n"
   fi
 
-  npm run test:cleanup
-  ( cd $(npm prefix)/docker && SRI4NODE_TESTS_NODE_VERSION=$(node --version) docker compose up --wait sri4nodepostgresdbfortests ) &&
-    TS_NODE_PROJECT=tsconfig.test.json ./node_modules/.bin/mocha --exit --require ts-node/register ./test/tests.ts ${PICK}
+  ${PM} run test:cleanup
+  ( cd ${PROJECT_ROOT}/docker && SRI4NODE_TESTS_NODE_VERSION=$(node --version) docker compose up --wait sri4nodepostgresdbfortests ) &&
+    run_mocha ${PICK}
   R=$?
-  npm run test:cleanup
+  ${PM} run test:cleanup
   echo '\n\n********\nDid you know you can run only a subset of the tests?\n  Example: npm run test ./testBatch.ts\n********\n'
   return $R
 }
@@ -91,8 +116,8 @@ test_on_docker() {
   fi
 
   (
-    (npm run test:cleanup || true) &&
-    cd $(npm prefix)/docker &&
+    (${PM} run test:cleanup || true) &&
+    cd ${PROJECT_ROOT}/docker &&
     for NODEANDPOSTGRESVERSION in $NODEANDPOSTGRESVERSIONS; do
       NODEVERSION=$(echo "$NODEANDPOSTGRESVERSION" | awk -F',' '{print $1}')
       POSTGRESVERSION=$(echo "$NODEANDPOSTGRESVERSION" | awk -F',' '{print $2}')
@@ -121,7 +146,7 @@ test_on_docker() {
       local ALL_MESSAGES="$ALL_MESSAGES\n$MSG"
       [ $EXITCODE -eq 0 ] || [ $CONTINUE = 'true' ] || return $EXITCODE
     done
-    npm run test:cleanup
+    ${PM} run test:cleanup
     printf "============\nTEST RESULTS\n============\n\n${ALL_MESSAGES}\n"
   )
 }
@@ -129,12 +154,12 @@ test_on_docker() {
 # test:inside_docker -> used to run the tests from inside a docker container,
 #                       so not to be called by hand
 test_inside_docker() {
-  npm run build:esbuild &&
+  ${PM} run build:esbuild &&
     if [ "$1" != "" ]; then
       PICK="--pick ${@}"
       echo "$PICK\n"
     fi
-  INSIDE_DOCKER='true' TS_NODE_PROJECT=tsconfig.test.json ./node_modules/.bin/mocha --exit --require ts-node/register ./test/tests.ts ${PICK}
+  INSIDE_DOCKER='true' run_mocha ${PICK}
   R=$?
   echo '\n\n********\nDid you know you can run only a subset of the tests?\n  Example: npm run test ./testBatch.ts\n********\n'
   return $R
@@ -142,13 +167,13 @@ test_inside_docker() {
 
 ### test:bundles -> will run the tests against the compiled bundles (CJS and ESM module) to check whether they are ok
 test_bundles() {
-  SRI4NODE_TEST_MODULE_TYPE=CJS npm run test
-  SRI4NODE_TEST_MODULE_TYPE=ESM npm run test
+  SRI4NODE_TEST_MODULE_TYPE=CJS ${PM} run test
+  SRI4NODE_TEST_MODULE_TYPE=ESM ${PM} run test
 }
 
 # test:cleanup -> will remove the test database
 test_cleanup() {
-  ( cd "$(npm prefix)/docker" && docker compose down --rmi=local --remove-orphans )
+  ( cd "${PROJECT_ROOT}/docker" && docker compose down --rmi=local --remove-orphans )
 }
 
 # test:performance -> will run the performance tests
@@ -158,7 +183,7 @@ test_performance() {
 
 # test:common -> will run the tests in the common folder
 test_common() {
-  npm run test -- $(cd ./test && find ./common -iname '*')
+  ${PM} run test -- $(cd ./test && find ./common -iname '*')
 }
 
 # lint -> will run eslint
@@ -173,8 +198,8 @@ preversion() {
     echo '[version] Bumping the version should only be done on the main branch.' && exit 1
   fi
 
-  npm run test:bundles &&
-  npm run build:esbuild &&
+  ${PM} run test:bundles &&
+  ${PM} run build:esbuild &&
   git add -f dist/
 }
 

@@ -5,11 +5,10 @@ import _ from "lodash";
 import { THttpClient } from "../httpClient";
 
 import * as sri4node from "../../index";
-// import * as alldatatypesFactory from '../context/alldatatypes';
-const alldatatypesFactory = require("../context/alldatatypes"); // importing a function not possible
+import alldatatypesFactory from "../context/alldatatypes";
 const alldatatypes = alldatatypesFactory(sri4node);
 
-module.exports = function (httpClient: THttpClient) {
+export default function (httpClient: THttpClient) {
   describe("Generic Filters", () => {
     describe("Invalid parameter (non existent)", () => {
       it("should return 404 - not found", async () => {
@@ -53,4 +52,4 @@ module.exports = function (httpClient: THttpClient) {
       });
     });
   });
-};
+}

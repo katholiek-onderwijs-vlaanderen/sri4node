@@ -37,7 +37,7 @@ function generateRandomPerson(
   };
 }
 
-module.exports = function (httpClient: THttpClient, dummyLogger: Console) {
+export default function (httpClient: THttpClient, dummyLogger: Console) {
   describe("HOOKS", () => {
     describe("Global hooks", () => {
       describe("transformRequest/transformInternalRequest", () => {
@@ -1066,4 +1066,4 @@ module.exports = function (httpClient: THttpClient, dummyLogger: Console) {
       });
     });
   });
-};
+}

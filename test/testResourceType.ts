@@ -2,7 +2,7 @@ import { assert } from "chai";
 import { randomUUID as uuidv4 } from "crypto";
 import { THttpClient } from "./httpClient";
 
-module.exports = function (httpClient: THttpClient) {
+export default function (httpClient: THttpClient) {
   function generateRandomProduct(key, packageKey) {
     return {
       key: key,
@@ -146,4 +146,4 @@ module.exports = function (httpClient: THttpClient) {
       });
     });
   });
-};
+}

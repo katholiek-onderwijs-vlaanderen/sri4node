@@ -1,7 +1,7 @@
 // Utility methods for calling the SRI interface
 import { assert } from "chai";
 
-module.exports = function (httpClient) {
+export default function (httpClient) {
   describe("Order by", function () {
     describe("no specific order", function () {
       it("should sort LETS, Aalst-Oudenaarde BEFORE LETS, Zele", async function () {
@@ -43,4 +43,4 @@ module.exports = function (httpClient) {
       });
     });
   });
-};
+}

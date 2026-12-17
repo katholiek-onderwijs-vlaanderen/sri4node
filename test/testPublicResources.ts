@@ -2,7 +2,7 @@
 import assert from "assert";
 import { THttpClient } from "./httpClient";
 
-module.exports = function (httpClient: THttpClient) {
+export default function (httpClient: THttpClient) {
   describe("GET public resource", function () {
     describe("List", function () {
       describe("without authentication", function () {
@@ -83,4 +83,4 @@ module.exports = function (httpClient: THttpClient) {
       });
     });
   });
-};
+}

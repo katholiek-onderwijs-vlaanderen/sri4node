@@ -15,7 +15,7 @@ const setLogLvl = async (httpClient: THttpClient, logdebug) => {
   assert.equal(response.status, 200);
 };
 
-module.exports = function (httpClient: THttpClient) {
+export default function (httpClient: THttpClient) {
   describe("Logging", () => {
     after(async () => {
       await setLogLvl(httpClient, false);
@@ -600,4 +600,4 @@ module.exports = function (httpClient: THttpClient) {
       assert.ok(logLinesHooks.length > 0);
     });
   });
-};
+}

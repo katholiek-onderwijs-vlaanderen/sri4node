@@ -2,7 +2,7 @@ import { TResourceDefinition } from "../../sri4node";
 // import utils from '../utils';
 import * as Sri4Node from "../../index";
 
-module.exports = function (sri4node: typeof Sri4Node): TResourceDefinition {
+export default function (sri4node: typeof Sri4Node): TResourceDefinition {
   const $s = sri4node.schemaUtils;
   const $q = sri4node.queryUtils;
   const $m = sri4node.mapUtils;
@@ -115,4 +115,4 @@ module.exports = function (sri4node: typeof Sri4Node): TResourceDefinition {
   };
 
   return ret;
-};
+}

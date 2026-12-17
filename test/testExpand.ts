@@ -1,7 +1,7 @@
 import assert from "assert";
 import { THttpClient } from "./httpClient";
 
-module.exports = function (httpClient: THttpClient) {
+export default function (httpClient: THttpClient) {
   describe("Expansion", () => {
     // Test expand=none
     describe(' with "none" on list resources', () => {
@@ -275,4 +275,4 @@ module.exports = function (httpClient: THttpClient) {
       });
     });
   });
-};
+}

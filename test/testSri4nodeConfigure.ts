@@ -8,7 +8,7 @@ import { TSriServerInstance } from "../js/typeDefinitions.js";
  *
  * This way we can check if that table contains the expected records.
  */
-module.exports = function (
+export default function (
   testContext: { sriServerInstance: null | TSriServerInstance },
   httpClient,
 ) {
@@ -118,4 +118,4 @@ module.exports = function (
       );
     });
   });
-};
+}

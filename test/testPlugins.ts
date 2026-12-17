@@ -34,7 +34,7 @@ function addOrResetSpy(obj: any, method: string): sinon.SinonSpy {
  * We'll check whether the plugins functions like install & close are called
  * with the correct parameters and at the right time.
  */
-module.exports = function (
+export default function (
   httpClient: THttpClient,
   dummyLogger: Console,
   _testContext: { sriServerInstance: null | sri4nodeTS.TSriServerInstance },
@@ -273,4 +273,4 @@ module.exports = function (
       });
     });
   });
-};
+}

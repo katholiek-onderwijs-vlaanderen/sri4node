@@ -2,7 +2,7 @@
 import assert from "assert";
 import { THttpClient } from "./httpClient";
 
-module.exports = function (httpClient: THttpClient) {
+export default function (httpClient: THttpClient) {
   describe("sriType should be present in sriRequest passed to hooks", function () {
     it("Regular GET", async function () {
       const response = await httpClient.get({
@@ -44,4 +44,4 @@ module.exports = function (httpClient: THttpClient) {
       assert.equal(response.body.sriType, "/onlyCustom");
     });
   });
-};
+}

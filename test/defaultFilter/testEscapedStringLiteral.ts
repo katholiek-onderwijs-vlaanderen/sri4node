@@ -2,7 +2,7 @@ import { assert } from "chai";
 import { toEscapedStringLiteral } from "../../js/defaultFilter";
 import { TSriServerInstance } from "../../sri4node";
 
-module.exports = function (testContext: { sriServerInstance: null | TSriServerInstance }) {
+export default function (testContext: { sriServerInstance: null | TSriServerInstance }) {
   describe("toEscapedStringLiteral", () => {
     const payloads = [
       "simple",
@@ -62,4 +62,4 @@ module.exports = function (testContext: { sriServerInstance: null | TSriServerIn
       assert.strictEqual(row.v, "found");
     });
   });
-};
+}

@@ -1,0 +1,30 @@
+# EXPERIMENTAL: runs the test suite on Bun instead of Node.js
+# (the regular matrix tests on Node.js are in matrix_tests_different_node_and_postgres_versions.yml)
+
+name: Tests on Bun (experimental)
+
+on:
+  workflow_dispatch: {}
+  push:
+    branches: ["experiment/bun"]
+  pull_request:
+    branches: ["main", "master"]
+
+jobs:
+  bun:
+    runs-on: ubuntu-latest
+
+    strategy:
+      fail-fast: false
+      matrix:
+        bun-version: [latest]
+        postgres-version: [15-alpine, 18-alpine]
+        module-type: [TS, CJS, ESM]
+
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: ${{ matrix.bun-version }}
+      - run: bun install --frozen-lockfile
+      - run: SRI4NODE_TESTS_POSTGRES_VERSION=${{ matrix.postgres-version }} SRI4NODE_TEST_MODULE_TYPE=${{ matrix.module-type }} bun run test

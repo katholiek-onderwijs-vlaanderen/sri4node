@@ -3,7 +3,7 @@ import assert from "assert";
 import { THttpClient } from "./httpClient";
 import utils from "./utils";
 
-module.exports = function (httpClient: THttpClient) {
+export default function (httpClient: THttpClient) {
   describe("GET public regular resource", function () {
     describe("without authentication", function () {
       it("should return LETS, Regio Dendermonde", async function () {
@@ -166,4 +166,4 @@ module.exports = function (httpClient: THttpClient) {
       assert.ok(metaProperties.hash, "$$meta.properties.hash should exist in the schema");
     });
   });
-};
+}

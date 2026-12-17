@@ -3,7 +3,7 @@ import assert from "assert";
 import _ from "lodash";
 import { THttpClient, THttpResponse } from "./httpClient";
 
-module.exports = function (httpClient: THttpClient) {
+export default function (httpClient: THttpClient) {
   /**
    * Gets a list from an sri api page-by-page (following the next links) and then
    * applies an asynchronous function to each batch received from the API.
@@ -582,4 +582,4 @@ module.exports = function (httpClient: THttpClient) {
       assert.equal(response.body.errors[0].code, "unknown.query.parameter");
     });
   });
-};
+}

@@ -1,7 +1,7 @@
 import sleep from "await-sleep";
 import { TResourceDefinition } from "../../sri4node";
 
-exports = module.exports = function (_sri4node) {
+export default function (_sri4node) {
   const r: TResourceDefinition = {
     type: "/customStreaming",
     metaType: "SRI4NODE_CUSTOM_STREAMING",
@@ -57,4 +57,4 @@ exports = module.exports = function (_sri4node) {
     onlyCustom: true,
   };
   return r;
-};
+}

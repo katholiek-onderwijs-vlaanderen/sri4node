@@ -1,6 +1,6 @@
 import { TResourceDefinition } from "../../sri4node";
 
-module.exports = function (_sri4node) {
+export default function (_sri4node) {
   const r: TResourceDefinition = {
     type: "/onlyCustom",
     metaType: "SRI4NODE_ONLY_CUSTOM",
@@ -39,4 +39,4 @@ module.exports = function (_sri4node) {
     onlyCustom: true,
   };
   return r;
-};
+}
