@@ -471,6 +471,10 @@ const honoAdapter = (app: THonoAppLike): TSriHttpAdapter => {
         return state.response;
       });
     },
+    // Not Hono's compress() middleware: its CompressionStream cannot be flushed, so it holds back
+    // the keep-alive spaces of a streaming response, and proxies (CloudFront, a load balancer)
+    // then close a connection that stays silent too long. Tested: the keep-alive test with gzip
+    // fails with it. The adapter's own gzip (zlib) can be flushed (cfr. resp.flush).
     useCompression: () => {
       compressionEnabled = true;
     },
