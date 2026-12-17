@@ -4,7 +4,7 @@
 // Also internally sri4node would benfit from more strict types for the shared data structures.
 
 import { Busboy, BusboyConfig } from "busboy";
-import { Request } from "express";
+import type { TSriHttpRequest } from "./httpAdapter";
 import { Operation } from "fast-json-patch";
 import { IncomingHttpHeaders } from "http2";
 import type { JSONSchema4 } from "json-schema";
@@ -250,7 +250,6 @@ export type TSriServerInstance = {
    * pgPromise database object (http://vitaly-t.github.io/pg-promise/Database.html)
    */
   db: pgPromise.IDatabase<unknown, IClient>;
-  app: Express.Application;
 
   // maybe later
   // /**
@@ -834,12 +833,12 @@ export type TSriConfig = {
 
   /**
    * This is a global hook. This function is called at the very start of each http request (i.e. for batch only once).
-   * Based on the expressRequest (maybe some headers?) you could make changes to the sriRequest object (like maybe
+   * Based on the httpRequest (maybe some headers?) you could make changes to the sriRequest object (like maybe
    * add the user's identity if it can be deducted from the headers).
    */
   transformRequest?: Array<
     (
-      expressRequest: Request,
+      httpRequest: TSriHttpRequest,
       sriRequest: TSriRequest,
       dbT: pgPromise.IDatabase<unknown>,
       internalUtils: TSriInternalUtils,

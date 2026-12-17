@@ -68,7 +68,10 @@ export default function (
         addOrResetSpy(plugin, "close");
       });
       const app = express();
-      const sriServerInstance = await sri4nodeTS.configure(app, sriConfig);
+      const sriServerInstance = await sri4nodeTS.configure(
+        sri4nodeTS.expressAdapter(app),
+        sriConfig,
+      );
       sriConfig.plugins?.forEach((plugin) => {
         sinon.assert.calledOnce(plugin.install as sinon.SinonSpy);
         sinon.assert.notCalled(plugin.close as sinon.SinonSpy);
@@ -119,7 +122,10 @@ export default function (
           addOrResetSpy(plugin, "close");
         });
         const app = express();
-        const sriServerInstance = await sri4nodeTS.configure(app, sriConfig);
+        const sriServerInstance = await sri4nodeTS.configure(
+          sri4nodeTS.expressAdapter(app),
+          sriConfig,
+        );
         sriConfig.plugins?.forEach((plugin) => {
           sinon.assert.calledOnce(plugin.install as sinon.SinonSpy);
           sinon.assert.notCalled(plugin.close as sinon.SinonSpy);
@@ -167,7 +173,10 @@ export default function (
           addOrResetSpy(plugin, "close");
         });
         const app = express();
-        const sriServerInstance = await sri4nodeTS.configure(app, sriConfig);
+        const sriServerInstance = await sri4nodeTS.configure(
+          sri4nodeTS.expressAdapter(app),
+          sriConfig,
+        );
 
         sinon.assert.calledOnce(sriConfig.plugins?.[0].install as sinon.SinonSpy);
         sinon.assert.notCalled(sriConfig.plugins?.[0].close as sinon.SinonSpy);
@@ -207,7 +216,10 @@ export default function (
           }
         });
         const app = express();
-        const sriServerInstance = await sri4nodeTS.configure(app, sriConfig);
+        const sriServerInstance = await sri4nodeTS.configure(
+          sri4nodeTS.expressAdapter(app),
+          sriConfig,
+        );
 
         sinon.assert.calledOnce(sriConfig.plugins?.[0].install as sinon.SinonSpy);
         sinon.assert.notCalled(sriConfig.plugins?.[0].close as sinon.SinonSpy);
@@ -250,7 +262,10 @@ export default function (
           }
         });
         const app = express();
-        const sriServerInstance = await sri4nodeTS.configure(app, sriConfig);
+        const sriServerInstance = await sri4nodeTS.configure(
+          sri4nodeTS.expressAdapter(app),
+          sriConfig,
+        );
 
         sinon.assert.calledOnce(sriConfig.plugins?.[0].install as sinon.SinonSpy);
         sinon.assert.notCalled(sriConfig.plugins?.[0].close as sinon.SinonSpy);

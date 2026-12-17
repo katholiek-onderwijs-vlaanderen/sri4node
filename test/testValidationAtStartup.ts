@@ -1,10 +1,24 @@
 import { assert } from "chai";
 import * as context from "./context";
 import sinon from "ts-sinon";
+import express from "express";
 
 const sinonSandbox = sinon.createSandbox();
 
 export default (sri4nodeHolder: { sri4node: any }, port, logdebug, dummyLogger) => {
+  describe("Sri4node configure() arguments", function () {
+    it("should refuse a bare express app instead of an HTTP adapter", async function () {
+      let err: Error | undefined;
+      try {
+        await sri4nodeHolder.sri4node.configure(express(), { resources: [] });
+      } catch (e) {
+        err = e as Error;
+      }
+      assert.isDefined(err, "expected configure() to fail");
+      assert.include(err?.message, "expressAdapter(app)");
+    });
+  });
+
   describe("Sri4node SCHEMA VALIDATION", function () {
     this.timeout(0);
     let server: any = null;

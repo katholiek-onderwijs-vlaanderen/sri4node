@@ -142,7 +142,22 @@ function config(
 
     transformRequest: [
       utils.lookForBasicAuthUser,
-      async (req, sriRequest, _tx) => {
+      async (req, sriRequest, _tx, internalUtils) => {
+        // test hook: check the arguments (cfr. testHooks.ts)
+        if (req.headers["x-check-transform-request-args"] !== undefined) {
+          const problems = [
+            typeof req.isComplete !== "function" && "no TSriHttpRequest",
+            req.native === undefined && "no native request",
+            req.path !== sriRequest.path && "path differs from sriRequest.path",
+            typeof internalUtils?.internalSriRequest !== "function" && "no internalUtils",
+          ].filter(Boolean);
+          if (problems.length > 0) {
+            throw new sriRequest.SriError({
+              status: 500,
+              errors: [{ code: "wrong.transform.request.args", msg: problems.join(", ") }],
+            });
+          }
+        }
         // test hook: consume the streaming body, so a client abort surfaces in
         // transformRequest (as a plain Error) before the streaming route is reached
         if (req.path === "/persons/consume_body_aborted_transform" && sriRequest.inStream) {
@@ -201,7 +216,7 @@ async function serve(
   // Need to pass in express.js and node-postgress as dependencies.
   const app = express();
 
-  const sriServerInstance = await sri4node.configure(app, theConfig);
+  const sriServerInstance = await sri4node.configure(sri4node.expressAdapter(app), theConfig);
 
   try {
     const server = await app.listen(port);

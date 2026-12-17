@@ -20,7 +20,9 @@ You will also want to install Express.js :
 
     $ npm install express
 
-Express.js is _technically_ not a dependency (as in npm dependencies) of sri4node. But you need to pass it in when configuring. This allows you to keep full control over the order of registering express middleware.
+Express.js is _technically_ not a dependency (as in npm dependencies) of sri4node. You create the express app yourself and pass it to sri4node via an HTTP adapter (`sri4node.expressAdapter(app)`, see [configure](#configure)). This allows you to keep full control over the order of registering express middleware.
+
+The core of sri4node does not depend on express: it only talks to the adapter (`TSriHttpAdapter`), with a framework-neutral request and response (`TSriHttpRequest`, `TSriHttpResponse`). Express is the only adapter for now.
 
 ## Bun (experimental)
 
@@ -222,10 +224,13 @@ These mechanisms have been made obsolete:
 
 To log the database interaction, enable the log channels `sql` (every query with its values) and `db` (start, commit and rollback of tasks and transactions), see [Logging](#logging).
 
-Next step is to pass the sri4node config object to the async sri4node configure function. The configure function will return a sriServerInstance object containing
-a reference to pgp (an initialised version of the pgPromise library, see http://vitaly-t.github.io/pg-promise), db (pgPromise database object, see http://vitaly-t.github.io/pg-promise/Database.html) and app (the Axpress application).
+<a id="configure"></a>
+Next step is to pass an HTTP adapter for your express app and the sri4node config object to the async sri4node configure function. The configure function registers its middleware and routes on the app (through the adapter), and returns a sriServerInstance object containing
+a reference to pgp (an initialised version of the pgPromise library, see http://vitaly-t.github.io/pg-promise), db (pgPromise database object, see http://vitaly-t.github.io/pg-promise/Database.html) and a close() function.
 
-    const sriServerInstance = await sri4node.configure(app, sriConfig);
+    const sriServerInstance = await sri4node.configure(sri4node.expressAdapter(app), sriConfig);
+
+The first argument used to be the express app itself: passing the app without `expressAdapter()` now fails with an error.
 
 Now we can start Express.js to start serving up our SRI REST interface :
 
@@ -310,7 +315,7 @@ Gobal hooks can be defined in the root of the sri4node config and are called for
 startUp(db, pgp);
 ```
 
-This function is called during sri4node configuration, before anything is registered in express.
+This function is called during sri4node configuration, before anything is registered on the HTTP framework.
 It is only called once during the lifetime of an sri4node instance.
 It can be used to check and update the db schema before starting the API,
 or to do very specific stuff on the pgp library instance.
@@ -318,10 +323,12 @@ or to do very specific stuff on the pgp library instance.
 #### transformRequest
 
 ```javascript
-transformRequest(expressRequest, sriRequest, tx);
+transformRequest(httpRequest, sriRequest, tx, internalUtils);
 ```
 
-This function is called at the very start of each http request (i.e. for batch only once). Based on the expressRequest (maybe some headers?) you could make changes to the sriRequest object (like maybe add the user's identity if it can be deducted from the headers).
+This function is called at the very start of each http request (i.e. for batch only once). Based on the httpRequest (maybe some headers?) you could make changes to the sriRequest object (like maybe add the user's identity if it can be deducted from the headers).
+
+`httpRequest` is the framework-neutral `TSriHttpRequest` (method, path, originalUrl, query, params, headers, protocol, body, ...), not the express request anymore. If you really need the express request, it is available as `httpRequest.native`, but that ties your hook to express.
 
 #### beforePhase
 
@@ -466,7 +473,7 @@ Example:
 ```javascript
 import { myPluginFactory } from 'my-plugin'
 
-sri4node.configure( app,
+sri4node.configure( sri4node.expressAdapter(app),
   {
     // add some sri4node plugins
     plugins : [

@@ -29,7 +29,10 @@ export type TSriHttpRequest = {
   onClose(listener: () => void): void;
   /** time spent receiving and parsing the body, reported as 'body-parsing' in Server-Timing */
   bodyParsingMs?: number;
-  /** the framework's own request object (passed to the transformRequest hook) */
+  /**
+   * The framework's own request object (for example an express Request). Only for code that
+   * knows which framework adapter is used: it ties that code to the framework.
+   */
   native: unknown;
 };
 
@@ -268,32 +271,36 @@ const timeBodyParsing =
 /**
  * The express implementation of TSriHttpAdapter: registers everything on the given app.
  */
-const expressAdapter = (app: Application): TSriHttpAdapter => ({
-  use: (middleware) => {
-    app.use((req, resp, next) => {
-      // express 4 does not handle a rejected promise of a middleware itself
-      Promise.resolve(
-        middleware(expressHttpRequest(req, resp), expressHttpResponse(req, resp), () => next()),
-      ).catch(next);
-    });
-  },
-  route: (method, path, handler) => {
-    const verb = method.toLowerCase();
-    if (!["get", "put", "post", "delete", "patch", "head", "options"].includes(verb)) {
-      throw new Error(`[expressAdapter] unsupported HTTP method ${method}`);
-    }
-    app[verb](path, (req: Request, resp: Response, next: (err?: unknown) => void) => {
-      toExpressHandler(handler)(req, resp).catch(next);
-    });
-  },
-  useCompression: () => {
-    app.use(compression());
-  },
-  useJsonBodyParser: ({ limit }) => {
-    // option 'strict: false' allows also valid JSON like a single boolean
-    app.use(timeBodyParsing(express.json({ limit, strict: false })));
-  },
-});
+const expressAdapter = (app: Application): TSriHttpAdapter => {
+  // make sure no x-powered-by header is being sent
+  app.disable("x-powered-by");
+  return {
+    use: (middleware) => {
+      app.use((req, resp, next) => {
+        // express 4 does not handle a rejected promise of a middleware itself
+        Promise.resolve(
+          middleware(expressHttpRequest(req, resp), expressHttpResponse(req, resp), () => next()),
+        ).catch(next);
+      });
+    },
+    route: (method, path, handler) => {
+      const verb = method.toLowerCase();
+      if (!["get", "put", "post", "delete", "patch", "head", "options"].includes(verb)) {
+        throw new Error(`[expressAdapter] unsupported HTTP method ${method}`);
+      }
+      app[verb](path, (req: Request, resp: Response, next: (err?: unknown) => void) => {
+        toExpressHandler(handler)(req, resp).catch(next);
+      });
+    },
+    useCompression: () => {
+      app.use(compression());
+    },
+    useJsonBodyParser: ({ limit }) => {
+      // option 'strict: false' allows also valid JSON like a single boolean
+      app.use(timeBodyParsing(express.json({ limit, strict: false })));
+    },
+  };
+};
 
 export {
   bindHttpResponse,

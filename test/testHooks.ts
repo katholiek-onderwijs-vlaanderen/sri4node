@@ -44,7 +44,15 @@ export default function (httpClient: THttpClient, dummyLogger: Console) {
         // There is a transformRequest and transformInternalRequest hooks added to all requests in
         // the test suite. Without them, nu user would be set and they both do a basic database test
         // which throws an error in case of db failure. So failure would cause other testcase to fail.
-        // ==> no extra tests are needed
+        // ==> only the arguments of transformRequest are checked here
+
+        it("transformRequest gets the HTTP request, sriRequest, dbT and internalUtils", async () => {
+          const response = await httpClient.get({
+            path: "/cities/38002",
+            headers: { "x-check-transform-request-args": "1" },
+          });
+          assert.equal(response.status, 200, JSON.stringify(response.body));
+        });
       });
 
       describe("beforePhase & afterRequest", () => {

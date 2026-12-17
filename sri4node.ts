@@ -5,7 +5,6 @@
 */
 
 import { pMap, pEvent } from "./js/promiseUtils";
-import type { Application } from "express";
 import { deepClone, groupBy, uniq } from "./js/objectUtils";
 import * as util from "util";
 
@@ -90,6 +89,7 @@ import { overloadProtectionFactory } from "./js/overloadProtection";
 import { getReqId, runInRequestContext } from "./js/requestContext";
 import {
   expressAdapter,
+  TSriHttpAdapter,
   httpResponseOf,
   isJsonRequest,
   redirect,
@@ -517,7 +517,7 @@ const handleSriRequest =
         await applyHooks(
           "transform request",
           sriConfig.transformRequest,
-          (func) => func(req.native, sriRequest, t),
+          (func) => func(req, sriRequest, t, global.sriInternalUtils as TSriInternalUtils),
           sriRequest,
         );
       } catch (err) {
@@ -770,14 +770,20 @@ const listRegisteredRoutes = (routes: Array<{ method: string; path: string }>) =
 };
 
 /**
- * The main function that configures an sri4node api on top of an existing express app,
+ * The main function that configures an sri4node api on top of an HTTP framework,
  * and based on an sriConfig object
- * @param app express application
+ * @param http the adapter of the HTTP framework, for example expressAdapter(app)
  * @param sriConfig the config object
  */
-async function configure(app: Application, sriConfig: TSriConfig): Promise<TSriServerInstance> {
-  // make sure no x-powered-by header is being sent
-  app.disable("x-powered-by");
+async function configure(
+  http: TSriHttpAdapter,
+  sriConfig: TSriConfig,
+): Promise<TSriServerInstance> {
+  if (typeof (http as Partial<TSriHttpAdapter>)?.useJsonBodyParser !== "function") {
+    throw new Error(
+      "[sri4node] the first argument of configure() must be an HTTP adapter, for example sri4node.expressAdapter(app)",
+    );
+  }
 
   // Install the log configuration first, so logging during initialization already respects
   // sriConfig.logdebug. Until resolvedSriConfig is ready, only 'logdebug' is available:
@@ -1079,7 +1085,6 @@ async function configure(app: Application, sriConfig: TSriConfig): Promise<TSriS
       );
     }
 
-    const http = expressAdapter(app);
     // own list of the registered routes, for listRegisteredRoutes
     const registeredRoutes: Array<{ method: string; path: string }> = [];
     const registerRoute = (method: string, path: string, handler: TSriHttpHandler) => {
@@ -1864,7 +1869,6 @@ async function configure(app: Application, sriConfig: TSriConfig): Promise<TSriS
     const sriServerInstance = {
       pgp,
       db,
-      app,
       // informationSchema: currentInformationSchema, // maybe later
 
       close: async () => {
@@ -1951,6 +1955,7 @@ async function configure(app: Application, sriConfig: TSriConfig): Promise<TSriS
 // export = // for typescript
 export {
   configure,
+  expressAdapter,
   debugAnyChannelAllowed as debug, // debugAnyChannelAllowed(ch, msg) => debug(null, ch, msg)
   error,
   queryUtils,
@@ -1961,3 +1966,10 @@ export {
 };
 
 export * from "./js/typeDefinitions";
+export type {
+  TSriHttpAdapter,
+  TSriHttpHandler,
+  TSriHttpMiddleware,
+  TSriHttpRequest,
+  TSriHttpResponse,
+} from "./js/httpAdapter";
