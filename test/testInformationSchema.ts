@@ -1,5 +1,5 @@
 import assert from "assert";
-import _ from "lodash";
+import { groupBy, uniq } from "../js/objectUtils";
 import { debug, tableFromMapping } from "../js/common";
 import { informationSchema } from "../js/informationSchema";
 
@@ -72,7 +72,7 @@ export default function (testContext: { sriServerInstance: null | TSriServerInst
 
       // the query that was used before (slow on databases with a large catalog)
       const schema = configuration.databaseConnectionParameters.schema as string;
-      const tableNames = _.uniq(configuration.resources.map((m) => tableFromMapping(m)));
+      const tableNames = uniq(configuration.resources.map((m) => tableFromMapping(m)));
       const rows: Array<Record<string, string>> = await db.any(
         `SELECT c.table_name, c.column_name, c.data_type, e.data_type AS element_type
            FROM information_schema.columns c
@@ -82,7 +82,7 @@ export default function (testContext: { sriServerInstance: null | TSriServerInst
           WHERE c.table_schema = $1 AND c.table_name IN ($2:csv)`,
         [schema, tableNames],
       );
-      const rowsByTable = _.groupBy(rows, (r) => r.table_name);
+      const rowsByTable = groupBy(rows, (r) => r.table_name);
 
       configuration.resources
         .filter((mapping) => !mapping.onlyCustom)
@@ -94,7 +94,12 @@ export default function (testContext: { sriServerInstance: null | TSriServerInst
             ]),
           );
           // user_defined_type is not part of information_schema.element_types: leave it out
-          const actual = _.mapValues(is[mapping.type], (c) => _.omit(c, "user_defined_type"));
+          const actual = Object.fromEntries(
+            Object.entries(is[mapping.type]).map(([column, { user_defined_type: _udt, ...c }]) => [
+              column,
+              c,
+            ]),
+          );
           assert.deepEqual(actual, expected, `mismatch for ${mapping.type}`);
         });
     });

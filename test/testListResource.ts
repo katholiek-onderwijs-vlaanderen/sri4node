@@ -1,6 +1,6 @@
 // Utility methods for calling the SRI interface
 import assert from "assert";
-import _ from "lodash";
+import { uniq } from "../js/objectUtils";
 import { THttpClient, THttpResponse } from "./httpClient";
 
 export default function (httpClient: THttpClient) {
@@ -260,8 +260,8 @@ export default function (httpClient: THttpClient) {
         }
       };
       await traverse("/alldatatypes?limit=2");
-      assert.equal(hrefsFound.length, _.uniq(hrefsFound).length);
-      assert.equal(count, _.uniq(hrefsFound).length);
+      assert.equal(hrefsFound.length, uniq(hrefsFound).length);
+      assert.equal(count, uniq(hrefsFound).length);
     });
 
     it("should return all resources without duplicates (descending)", async function () {
@@ -277,8 +277,8 @@ export default function (httpClient: THttpClient) {
         }
       };
       await traverse("/alldatatypes?limit=3&descending=true");
-      assert.equal(hrefsFound.length, _.uniq(hrefsFound).length);
-      assert.equal(count, _.uniq(hrefsFound).length);
+      assert.equal(hrefsFound.length, uniq(hrefsFound).length);
+      assert.equal(count, uniq(hrefsFound).length);
     });
 
     it("should return all resources without duplicates (ascending)", async function () {
@@ -294,8 +294,8 @@ export default function (httpClient: THttpClient) {
         }
       };
       await traverse("/alldatatypes?limit=3&descending=false");
-      assert.equal(hrefsFound.length, _.uniq(hrefsFound).length);
-      assert.equal(count, _.uniq(hrefsFound).length);
+      assert.equal(hrefsFound.length, uniq(hrefsFound).length);
+      assert.equal(count, uniq(hrefsFound).length);
     });
 
     it("should also return all resources with created timestamp in microseconds", async function () {
@@ -311,7 +311,7 @@ export default function (httpClient: THttpClient) {
         }
       };
       await traverse("/cities?limit=2");
-      assert.equal(count, _.uniq(hrefsFound).length);
+      assert.equal(count, uniq(hrefsFound).length);
     });
 
     it("should work incombination with orderBy", async function () {
@@ -321,7 +321,7 @@ export default function (httpClient: THttpClient) {
       });
       const keys = response.body.results.map((r) => r.$$expanded.key);
 
-      assert.equal(_.isEqual(keys, _.sortBy(keys)), true);
+      assert.deepEqual(keys, [...keys].sort());
     });
 
     it("should work incombination with orderBy and descending", async function () {
@@ -331,7 +331,10 @@ export default function (httpClient: THttpClient) {
       });
       const ids = response.body.results.map((r) => parseInt(r.$$expanded.id));
 
-      assert.equal(_.isEqual(_.reverse(ids), _.sortBy(ids)), true);
+      assert.deepEqual(
+        [...ids].reverse(),
+        [...ids].sort((a, b) => a - b),
+      );
     });
 
     it("orderBy should produce url-encoded next links", async function () {
@@ -349,7 +352,7 @@ export default function (httpClient: THttpClient) {
       // all community names in the test data contain spaces in their names and result in incorrect urls when not url-encoded
       //   ==> traverse will fail if next url is not url-encoded
       await traverse("/communities?orderBy=name&limit=2");
-      assert.equal(count, _.uniq(hrefsFound).length);
+      assert.equal(count, uniq(hrefsFound).length);
     });
 
     it("should forbid a limit over the maximum", async function () {

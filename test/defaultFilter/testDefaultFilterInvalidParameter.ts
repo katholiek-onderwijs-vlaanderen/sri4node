@@ -1,6 +1,5 @@
 // Utility methods for calling the SRI interface
 import assert from "assert";
-import _ from "lodash";
 
 import { THttpClient } from "../httpClient";
 
@@ -46,8 +45,8 @@ export default function (httpClient: THttpClient) {
         ];
 
         assert.deepEqual(
-          _.orderBy(response.body.errors[0].possibleParameters),
-          _.orderBy(possibleParameters),
+          [...response.body.errors[0].possibleParameters].sort(),
+          [...possibleParameters].sort(),
         );
       });
     });

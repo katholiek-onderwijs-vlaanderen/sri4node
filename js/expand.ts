@@ -1,6 +1,5 @@
 /* Handles the ?expand parameter */
 import { pMap } from "./promiseUtils";
-import _ from "lodash";
 // import pMap from 'p-map'; // This module is declared with 'export =', and can only be used with a default import when using the 'esModuleInterop' flag.
 import {
   debug,
@@ -17,7 +16,7 @@ import { applyHooks } from "./hooks";
 const checkRecurse = (expandpath) => {
   const parts = expandpath.split(".");
   if (parts.length > 1) {
-    return { expand: _.first(parts), recurse: true, recursepath: _.tail(parts).join(".") };
+    return { expand: parts[0], recurse: true, recursepath: parts.slice(1).join(".") };
   }
   return { expand: expandpath, recurse: false };
 };
@@ -57,7 +56,7 @@ async function executeSingleExpansion(
         if (element[expand]) {
           // ignore if undefined or null
           const targetlink = element[expand].href;
-          const targetkey = _.last(targetlink.split("/"));
+          const targetkey = targetlink.split("/").pop();
           // Don't add already included and items that are already expanded.
           if (!acc.includes(targetkey) && !element[expand].$$expanded) {
             acc.push(targetkey);
@@ -94,7 +93,7 @@ async function executeSingleExpansion(
           element.$$meta.type = mapping.metaType;
           return element;
         });
-        const expandedElementsDict = _.fromPairs(
+        const expandedElementsDict = Object.fromEntries(
           expandedElements.map((obj) => [obj.$$meta.permalink, obj]),
         );
 

@@ -101,6 +101,7 @@ describe("Sri4node PURE UNIT TESTS", () => {
   runTestIfNeeded("./common/test_requestContext.ts");
   runTestIfNeeded("./common/test_phaseSyncedSettle.ts");
   runTestIfNeeded("./common/test_promiseUtils.ts");
+  runTestIfNeeded("./common/test_objectUtils.ts");
   runTestIfNeeded("./common/test_logging.ts");
   runTestIfNeeded("./common/test_streaming_abort.ts");
   runTestIfNeeded("./common/test_normalizeClientAbortError.ts");

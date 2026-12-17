@@ -11,7 +11,7 @@ import stream, { Readable } from "stream";
 // import { DEFAULT_MAX_VERSION } from 'tls';
 // import { generateFlatQueryStringParserGrammar } from './url_parsing/flat_url_parser';
 
-import _ from "lodash";
+import { deepClone, isDeepEqual } from "./objectUtils";
 
 import { trace, context } from "@opentelemetry/api";
 
@@ -839,9 +839,9 @@ function urlToTypeAndKey(urlToParse: string) {
   }
   const parsedUrl = url.parse(urlToParse);
   const pathName = parsedUrl.pathname?.replace(/\/$/, "");
-  const parts = pathName?.split("/");
-  const type = _.initial(parts).join("/");
-  const key = _.last(parts);
+  const parts = pathName?.split("/") ?? [];
+  const type = parts.slice(0, -1).join("/");
+  const key = parts[parts.length - 1];
 
   return { type, key };
 }
@@ -981,12 +981,14 @@ function transformRowToObject(row: any, resourceMapping: TResourceDefinition) {
 
   Object.assign(
     element.$$meta,
-    _.pickBy({
-      // keep only properties with defined non-null value (requires lodash - behaves different as underscores _.pick())
-      deleted: row["$$meta.deleted"],
-      created: row["$$meta.created"],
-      modified: row["$$meta.modified"],
-    }),
+    // keep only the properties with a truthy value (as before, so deleted: false is left out)
+    Object.fromEntries(
+      Object.entries({
+        deleted: row["$$meta.deleted"],
+        created: row["$$meta.created"],
+        modified: row["$$meta.modified"],
+      }).filter(([_key, value]) => value),
+    ),
   );
   element.$$meta.permalink = `${resourceMapping.type}/${row.key}`;
   element.$$meta.version = row["$$meta.version"];
@@ -1531,13 +1533,14 @@ async function getCountResult(tx, countquery, sriRequest) {
  * @returns the correponding database table name
  */
 function tableFromMapping(mapping: TResourceDefinition) {
-  return mapping.table || _.last(mapping.type.split("/"));
+  const typeParts = mapping.type.split("/");
+  return mapping.table || typeParts[typeParts.length - 1];
 }
 
 function isEqualSriObject(obj1, obj2, mapping) {
   const relevantProperties = Object.keys(mapping.map);
 
-  function customizer(val, key, _obj) {
+  function customizer(val, key) {
     if (findPropertyInJsonSchema(mapping.schema, key)?.format === "date-time") {
       return new Date(val).getTime();
     }
@@ -1550,22 +1553,16 @@ function isEqualSriObject(obj1, obj2, mapping) {
     }
   }
 
-  const o1 = _.cloneDeepWith(
-    _.pickBy(
-      obj1,
-      (val, key) => val !== null && val != undefined && relevantProperties.includes(key),
-    ),
-    customizer,
-  );
-  const o2 = _.cloneDeepWith(
-    _.pickBy(
-      obj2,
-      (val, key) => val !== null && val != undefined && relevantProperties.includes(key),
-    ),
-    customizer,
-  );
+  const relevantPart = (obj) =>
+    Object.fromEntries(
+      Object.entries(obj).filter(
+        ([key, val]) => val !== null && val !== undefined && relevantProperties.includes(key),
+      ),
+    );
+  const o1 = deepClone(relevantPart(obj1), customizer);
+  const o2 = deepClone(relevantPart(obj2), customizer);
 
-  return _.isEqualWith(o1, o2);
+  return isDeepEqual(o1, o2);
 }
 
 function settleResultsToSriResults(results) {
@@ -1759,7 +1756,7 @@ function generateSriRequest(
       body:
         batchElement.body == null
           ? null
-          : _.isObject(batchElement.body)
+          : typeof batchElement.body === "object"
             ? batchElement.body
             : JSON.parse(batchElement.body),
       sriType: batchHandlerAndParams.handler.mapping.type,
@@ -1886,7 +1883,7 @@ function generateSriRequest(
       body:
         batchElement.body == null
           ? null
-          : _.isObject(batchElement.body)
+          : typeof batchElement.body === "object"
             ? batchElement.body
             : JSON.parse(batchElement.body),
       sriType: batchHandlerAndParams.handler.mapping.type,

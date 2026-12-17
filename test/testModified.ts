@@ -1,6 +1,6 @@
 // Utility methods for calling the SRI interfacedoGet(
 import assert from "assert";
-import _ from "lodash";
+import { deepClone } from "../js/objectUtils";
 import { THttpClient } from "./httpClient";
 import { randomUUID as uuidv4 } from "crypto";
 
@@ -124,7 +124,7 @@ export default function (httpClient: THttpClient) {
       assert.equal(responseGet1.body.id, 38);
       const currentModified = new Date(responseGet1.body.$$meta.modified).getTime();
 
-      const copyResponse = _.cloneDeep(responseGet1);
+      const copyResponse = deepClone(responseGet1);
       const responsePut = await httpClient.put({
         path: "/alldatatypes/e7e49d48-010b-480d-9f90-cdcd802a3096",
         body: copyResponse.body,
@@ -151,7 +151,7 @@ export default function (httpClient: THttpClient) {
       assert.equal(responseGet1.body.id, 38);
       const currentVersion = responseGet1.body.$$meta.version;
 
-      const copyResponse = _.cloneDeep(responseGet1);
+      const copyResponse = deepClone(responseGet1);
       const responsePut = await httpClient.put({
         path: "/alldatatypes/e7e49d48-010b-480d-9f90-cdcd802a3096",
         body: copyResponse.body,
@@ -178,7 +178,7 @@ export default function (httpClient: THttpClient) {
       assert.equal(responseGet1.body.id, 38);
       const currentModified = new Date(responseGet1.body.$$meta.modified).getTime();
 
-      const copyResponse = _.cloneDeep(responseGet1);
+      const copyResponse = deepClone(responseGet1);
       delete copyResponse.$$meta;
       const responsePut = await httpClient.put({
         path: "/alldatatypes/e7e49d48-010b-480d-9f90-cdcd802a3096",
@@ -206,7 +206,7 @@ export default function (httpClient: THttpClient) {
       assert.equal(responseGet1.body.id, 38);
       const currentModified = new Date(responseGet1.body.$$meta.modified).getTime();
 
-      const copyResponse = _.cloneDeep(responseGet1);
+      const copyResponse = deepClone(responseGet1);
       copyResponse.blah = "foobar";
       const responsePut = await httpClient.put({
         path: "/alldatatypes/e7e49d48-010b-480d-9f90-cdcd802a3096",
@@ -233,7 +233,7 @@ export default function (httpClient: THttpClient) {
       assert.equal(responseGet1.status, 200);
       const currentModified = new Date(responseGet1.body.$$meta.modified).getTime();
 
-      const copyResponse = _.cloneDeep(responseGet1);
+      const copyResponse = deepClone(responseGet1);
       const responsePut = await httpClient.put({
         path: "/messages/cf328c0a-7793-4b01-8544-bea8854147ab",
         body: copyResponse.body,

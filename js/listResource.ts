@@ -1,5 +1,5 @@
 import { pMap, pFilter } from "./promiseUtils";
-import _ from "lodash";
+import { getPath } from "./objectUtils";
 import url from "url";
 import {
   debug,
@@ -337,8 +337,8 @@ const handleListQueryResult = (sriRequest, rows, count, mapping, queryLimit, ord
         : results[queryLimit - 1].$$expanded;
     const keyOffset = orderKeys
       .map((k) => {
-        // !!! _.get supports a dotted notation path { 'my.key': 'value' } as well as { my: { key: 'value' } }
-        const o = _.get(lastElement, k);
+        // !!! getPath supports a dotted notation path { 'my.key': 'value' } as well as { my: { key: 'value' } }
+        const o = getPath(lastElement, k);
         if (tableInformation[k].type === "timestamp with time zone") {
           return encodeURIComponent(o);
         } else if (o === null) {

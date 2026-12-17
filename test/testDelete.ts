@@ -1,7 +1,6 @@
 // Utility methods for calling the SRI interface
 import assert from "assert";
 import { randomUUID as uuidv4 } from "crypto";
-import _ from "lodash";
 import { THttpClient } from "./httpClient";
 
 export default function (httpClient: THttpClient) {
@@ -109,7 +108,7 @@ export default function (httpClient: THttpClient) {
     });
 
     it("updating a deleted resource should have same result as CREATE", async function () {
-      const body2 = _.clone(body);
+      const body2 = { ...body };
       body2.currencyname = "pollekes";
       const response = await httpClient.put({
         path: "/communities/" + key,

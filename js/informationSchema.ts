@@ -12,7 +12,7 @@ if(type === 'text') {
   // do something.
 }
 */
-import _ from "lodash";
+import { groupBy, uniq } from "./objectUtils";
 
 import { prepareSQL } from "./queryObject";
 import * as common from "./common";
@@ -27,7 +27,7 @@ async function informationSchema(
   db: IDatabase<unknown>,
   sriConfig: TSriConfig,
 ): Promise<TInformationSchema> {
-  const tableNames = _.uniq(sriConfig.resources.map((mapping) => common.tableFromMapping(mapping)));
+  const tableNames = uniq(sriConfig.resources.map((mapping) => common.tableFromMapping(mapping)));
   const query = prepareSQL("information-schema");
   const { schema } = sriConfig.databaseConnectionParameters;
   let schemaParam = "public";
@@ -81,7 +81,14 @@ async function informationSchema(
     .sql(` AND`)
     .valueIn("c.table_name", tableNames);
 
-  const rowsByTable = _.groupBy(await common.pgExec(db, query), (r) => r.table_name);
+  const rows: Array<{
+    table_name: string;
+    column_name: string;
+    data_type: string;
+    element_type: string | null;
+    user_defined_type: string | null;
+  }> = await common.pgExec(db, query);
+  const rowsByTable = groupBy(rows, (r) => r.table_name);
 
   return Object.fromEntries(
     sriConfig.resources
@@ -101,7 +108,7 @@ async function informationSchema(
           ),
         ];
       }),
-  );
+  ) as TInformationSchema; // the rows follow the shape of TInformationSchema (cfr. the query)
 }
 
 export { informationSchema };

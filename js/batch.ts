@@ -1,5 +1,4 @@
 import { pMap, pEvent, pEachSeries } from "./promiseUtils";
-import _ from "lodash";
 import url from "url";
 import { JsonStreamStringify } from "json-stream-stringify";
 import EventEmitter from "events";
@@ -18,7 +17,7 @@ import {
 import {
   THttpMethod,
   SriError,
-  TBatchHandlerRecord,
+  TResolvedBatchHandlerRecord,
   TResourceDefinition,
   TSriRequest,
   TSriBatchElement,
@@ -44,7 +43,7 @@ type TMatchedHref = {
   path: string;
   routeParams: any;
   queryParams: any;
-  handler: TBatchHandlerRecord;
+  handler: TResolvedBatchHandlerRecord;
 };
 
 /**
@@ -85,8 +84,8 @@ function matchHref(href: string, verb: THttpMethod): TMatchedHref {
     });
   }
 
-  const { handler } = _.first(matches);
-  const routeParams = _.first(matches).match;
+  const { handler } = matches[0];
+  const routeParams = matches[0].match;
 
   return {
     handler,
@@ -321,9 +320,7 @@ const batchOperation: TSriRequestHandlerForBatch = async function batchOperation
       });
     };
 
-    const batchResults: any[] = _.flatten(
-      await handleBatchInBatchOperation(reqBody, sriRequest.dbT),
-    );
+    const batchResults: any[] = (await handleBatchInBatchOperation(reqBody, sriRequest.dbT)).flat();
 
     // spec: The HTTP status code of the response must be the highest values of the responses
     // of the operations inside of the original batch, unless at least one 403 Forbidden response
@@ -399,7 +396,7 @@ const batchOperationStreaming: TSriRequestHandlerForBatch = async (
                   params: match.routeParams,
                   httpMethod: batchElement.verb,
                   body: batchElement.body,
-                  // element.body === undefined || _.isObject(element.body)
+                  // element.body === undefined || typeof element.body === "object"
                   //   ? element.body
                   //   : JSON.parse(element.body),
                   sriType: match.handler.mapping.type,
@@ -513,9 +510,9 @@ const batchOperationStreaming: TSriRequestHandlerForBatch = async (
     sriRequest.outStream.write('"results":');
 
     if (!sriRequest.dbT) throw new Error("sriRequest containsno db transaction to work on");
-    const batchResults = _.flatten(
-      await handleBatchStreaming(reqBody as TSriBatchArray, sriRequest.dbT),
-    );
+    const batchResults = (
+      await handleBatchStreaming(reqBody as TSriBatchArray, sriRequest.dbT)
+    ).flat();
 
     // spec: The HTTP status code of the response must be the highest values of the responses of the operations inside
     // of the original batch, unless at least one 403 Forbidden response is present in the batch response, then the

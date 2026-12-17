@@ -6,7 +6,7 @@
 
 import { pMap, pEvent } from "./js/promiseUtils";
 import { Application, Request, Response } from "express";
-import _ from "lodash";
+import { deepClone, groupBy, uniq } from "./js/objectUtils";
 import * as util from "util";
 
 import Ajv from "ajv";
@@ -218,7 +218,8 @@ function getSchema(req, resp) {
     .join("/");
   const mapping = typeToMapping(type);
 
-  const schema = _.cloneDeep(mapping.schema);
+  // the schema is changed below in ways its JSONSchema4 type does not describe
+  const schema: any = deepClone(mapping.schema);
   if (schema.properties) {
     schema.properties.$$meta = getMetaSchemaObject(req.route.path, mapping);
 
@@ -472,7 +473,7 @@ const expressWrapper = (
           }
           return a.match.handler.readOnly;
         };
-        readOnly = _.flatten(req.body?.map(mapReadOnly)).every((e) => e);
+        readOnly = (req.body?.map(mapReadOnly) ?? []).flat().every((e) => e);
       } else {
         readOnly = readOnly0;
       }
@@ -952,7 +953,7 @@ async function configure(app: Application, sriConfig: TSriConfig): Promise<TSriS
 
     // node-pg only parses arrays of built-in types: an array of a user-defined type (e.g. an enum)
     // would be returned as the raw string '{A,B}'. Parse those like text[] (an array of strings).
-    const userDefinedArrayTypes = _.uniq(
+    const userDefinedArrayTypes = uniq(
       Object.values(currentInformationSchema).flatMap((columns) =>
         Object.values(columns)
           .filter((c) => c.type === "ARRAY" && c.user_defined_type)
@@ -1457,7 +1458,7 @@ async function configure(app: Application, sriConfig: TSriConfig): Promise<TSriS
         // TODO: check customRoutes have required fields and make sense ==> use json schema for validation
 
         mapping.customRoutes?.forEach((cr) => {
-          const customMapping: TResourceDefinition = _.cloneDeep(mapping) as TResourceDefinition;
+          const customMapping: TResourceDefinition = deepClone(mapping) as TResourceDefinition;
           if (
             isLikeCustomRouteDefinition(cr) &&
             "alterMapping" in cr &&
@@ -1960,7 +1961,7 @@ async function configure(app: Application, sriConfig: TSriConfig): Promise<TSriS
     );
 
     // transform map with 'routes' to be usable in batch (translate and group by verb)
-    resolvedSriConfig.batchHandlerMap = _.groupBy(
+    resolvedSriConfig.batchHandlerMap = groupBy(
       batchHandlerMap.map(
         ({ route, verb, func, config, mapping, streaming, readOnly, isBatch }) => ({
           route: new Route(route),

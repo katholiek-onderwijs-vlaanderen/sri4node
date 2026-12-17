@@ -1,5 +1,4 @@
 import { pMap } from "./promiseUtils";
-import _ from "lodash";
 import Ajv from "ajv";
 import addFormats from "ajv-formats";
 import jsonPatch, { Operation } from "fast-json-patch";
@@ -143,7 +142,7 @@ const beforePhaseQueryByKey: TBeforePhase = async function (sriRequestMap, _jobM
       { concurrency: 3 },
     );
 
-    sriRequest.queryByKeyResults = Object.fromEntries(_.zip(types, results));
+    sriRequest.queryByKeyResults = Object.fromEntries(types.map((type, i) => [type, results[i]]));
     delete sriRequest.queryByKeyFetchList;
   }
 };

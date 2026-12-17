@@ -165,7 +165,7 @@ export type TSriBatchElement = {
     path: string;
     queryParams: ParsedUrlQuery;
     routeParams: any;
-    handler: TBatchHandlerRecord;
+    handler: TResolvedBatchHandlerRecord;
   };
 };
 
