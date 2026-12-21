@@ -8,8 +8,8 @@ import type { TSriHttpRequest } from "./httpAdapter";
 import { Operation } from "fast-json-patch";
 import { IncomingHttpHeaders } from "http2";
 import type { JSONSchema4 } from "json-schema";
-import pgPromise from "pg-promise";
-import { IClient, IConnectionParameters } from "pg-promise/typescript/pg-subset";
+import type { TDatabaseConnectionParameters, TSriDatabase, TSriDb, pgTypes } from "./db";
+import type { TColumnSet } from "./sqlHelpers";
 import stream from "stream";
 import { PhaseSyncer } from "./phaseSyncedSettle";
 
@@ -34,10 +34,7 @@ export type TPluginConfig = {
    * Note: batchHandlerMap is NOT available yet at this point.
    *
    */
-  install: (
-    sriConfig: TPluginInstallSriConfig,
-    db: pgPromise.IDatabase<{}, IClient>,
-  ) => void | Promise<void>;
+  install: (sriConfig: TPluginInstallSriConfig, db: TSriDb) => void | Promise<void>;
   // Record<string, unknown>;
 
   /**
@@ -48,10 +45,7 @@ export type TPluginConfig = {
    * @param db
    * @returns
    */
-  close?: (
-    sriConfig: TResolvedSriConfig,
-    db: pgPromise.IDatabase<{}, IClient>,
-  ) => void | Promise<void>;
+  close?: (sriConfig: TResolvedSriConfig, db: TSriDb) => void | Promise<void>;
 };
 
 // for example /llinkid/activityplanning, so should only start with a slash
@@ -180,7 +174,7 @@ export type TPreparedSql = {
   name?: string;
   text: string;
   params: Array<string | number | boolean>;
-  param: (x: string | number | boolean, noQuotes?: boolean) => TPreparedSql;
+  param: (x: string | number | boolean) => TPreparedSql;
   sql: (x: string) => TPreparedSql;
   keys: (o: Record<string, unknown>) => TPreparedSql;
   values: (o: Record<string, string | number | boolean>) => TPreparedSql;
@@ -243,13 +237,9 @@ export type TInformationSchema = {
  */
 export type TSriServerInstance = {
   /**
-   * pgp is an initialised version of the pgPromise library (https://vitaly-t.github.io/pg-promise)
+   * The database (a pool of connections), see TSriDb for the query methods
    */
-  pgp: pgPromise.IMain;
-  /**
-   * pgPromise database object (http://vitaly-t.github.io/pg-promise/Database.html)
-   */
-  db: pgPromise.IDatabase<unknown, IClient>;
+  db: TSriDatabase;
 
   // maybe later
   // /**
@@ -290,7 +280,7 @@ export type TSriRequest = {
 
   headers: { [key: string]: string } | IncomingHttpHeaders;
   body?: TSriRequestBody;
-  dbT: pgPromise.IDatabase<unknown>; // db transaction
+  dbT: TSriDb; // db transaction
   inStream: stream.Readable;
   outStream: stream.Writable;
   setHeader?: (key: string, value: string) => void;
@@ -342,7 +332,7 @@ export type TInternalSriRequest = {
   protocol: "_internal_";
   href: string;
   verb: THttpMethod;
-  dbT: pgPromise.IDatabase<unknown>; // transaction or task object of pg promise
+  dbT: TSriDb; // transaction or task object of pg promise
   parentSriRequest: TSriRequest;
   headers?: { [key: string]: string } | IncomingHttpHeaders;
   body?: Array<{ href: string; verb: THttpMethod; body: TSriRequestBody }> | TSriRequestBody;
@@ -387,7 +377,7 @@ export type TSriQueryFun = {
     value: string,
     select: TPreparedSql,
     key: string,
-    database: pgPromise.IDatabase<unknown, IClient>,
+    database: TSriDb,
     doCount: boolean,
     mapping: TResourceDefinition,
     urlParameters: ParsedUrlQuery,
@@ -427,7 +417,7 @@ export type TLikeCustomRoute = TCustomRouteGeneralProperties &
       }
     | {
         transformResponse: (
-          dbT: pgPromise.IDatabase<unknown>,
+          dbT: TSriDb,
           sriRequest: TSriRequest,
           sriResult: TSriResult,
         ) => Promise<void>;
@@ -438,26 +428,26 @@ export type TLikeCustomRoute = TCustomRouteGeneralProperties &
 export type TNonStreamingCustomRoute = TCustomRouteGeneralProperties & {
   /** this will define where the customRoute listens relative to the resource base */
   beforeHandler?: (
-    tx: pgPromise.IDatabase<unknown>,
+    tx: TSriDb,
     sriRequest: TSriRequest,
     customMapping: TResourceDefinition,
     internalUtils: TSriInternalUtils,
   ) => Promise<void>;
   handler: (
-    tx: pgPromise.IDatabase<unknown>,
+    tx: TSriDb,
     sriRequest: TSriRequest,
     customMapping: TResourceDefinition,
     internalUtils: TSriInternalUtils,
   ) => Promise<TSriResult>;
   /** probably not so useful, since we can already control exactly what the response wil look like in the handler */
   transformResponse?: (
-    dbT: pgPromise.IDatabase<unknown>,
+    dbT: TSriDb,
     sriRequest: TSriRequest,
     sriResult: TSriResult,
     internalUtils: TSriInternalUtils,
   ) => Promise<void>;
   afterHandler?: (
-    tx: pgPromise.IDatabase<unknown>,
+    tx: TSriDb,
     sriRequest: TSriRequest,
     customMapping: TResourceDefinition,
     result: TSriResult,
@@ -473,13 +463,13 @@ export type TStreamingCustomRoute = TCustomRouteGeneralProperties & {
   /** indicates that the output stream is a binary stream (otherwise a response header Content-Type: 'application/json' will be set) */
   binaryStream?: boolean;
   beforeStreamingHandler?: (
-    tx: pgPromise.IDatabase<unknown>,
+    tx: TSriDb,
     sriRequest: TSriRequest,
     customMapping: TResourceDefinition,
     internalUtils: TSriInternalUtils,
   ) => Promise<{ status: number; headers: Array<[key: string, value: string]> } | undefined>;
   streamingHandler: (
-    tx: pgPromise.IDatabase<unknown>,
+    tx: TSriDb,
     sriRequest: TSriRequest,
     stream: import("stream").Duplex,
     internalUtils: TSriInternalUtils,
@@ -604,7 +594,7 @@ export type TResourceDefinition = {
   // },
   beforeUpdate?: Array<
     (
-      tx: pgPromise.IDatabase<unknown>,
+      tx: TSriDb,
       sriRequest: TSriRequest,
       data: Array<{
         permalink: string;
@@ -616,7 +606,7 @@ export type TResourceDefinition = {
   >;
   beforeInsert?: Array<
     (
-      tx: pgPromise.IDatabase<unknown>,
+      tx: TSriDb,
       sriRequest: TSriRequest,
       data: Array<{
         permalink: string;
@@ -627,15 +617,11 @@ export type TResourceDefinition = {
     ) => void
   >;
   beforeRead?: Array<
-    (
-      tx: pgPromise.IDatabase<unknown>,
-      sriRequest: TSriRequest,
-      internalUtils: TSriInternalUtils,
-    ) => void
+    (tx: TSriDb, sriRequest: TSriRequest, internalUtils: TSriInternalUtils) => void
   >;
   beforeDelete?: Array<
     (
-      tx: pgPromise.IDatabase<unknown>,
+      tx: TSriDb,
       sriRequest: TSriRequest,
       data: Array<{
         permalink: string;
@@ -647,7 +633,7 @@ export type TResourceDefinition = {
   >;
   afterRead?: Array<
     (
-      tx: pgPromise.IDatabase<unknown>,
+      tx: TSriDb,
       sriRequest: TSriRequest,
       data: Array<{
         permalink: string;
@@ -659,7 +645,7 @@ export type TResourceDefinition = {
   >;
   afterUpdate?: Array<
     (
-      tx: pgPromise.IDatabase<unknown>,
+      tx: TSriDb,
       sriRequest: TSriRequest,
       data: Array<{
         permalink: string;
@@ -671,7 +657,7 @@ export type TResourceDefinition = {
   >;
   afterInsert?: Array<
     (
-      tx: pgPromise.IDatabase<unknown>,
+      tx: TSriDb,
       sriRequest: TSriRequest,
       data: Array<{
         permalink: string;
@@ -683,7 +669,7 @@ export type TResourceDefinition = {
   >;
   afterDelete?: Array<
     (
-      tx: pgPromise.IDatabase<unknown>,
+      tx: TSriDb,
       sriRequest: TSriRequest,
       data: Array<{
         permalink: string;
@@ -695,7 +681,7 @@ export type TResourceDefinition = {
   >;
   transformResponse?: Array<
     (
-      dbT: pgPromise.IDatabase<unknown>,
+      dbT: TSriDb,
       sriRequest: TSriRequest,
       sriResult: TSriResult,
       internalUtils: TSriInternalUtils,
@@ -734,7 +720,7 @@ export type TResourceDefinition = {
 
 export type TSriRequestHandlerForPhaseSyncer = (
   phaseSyncer: PhaseSyncer,
-  tx: pgPromise.IDatabase<unknown>,
+  tx: TSriDb,
   sriRequest: TSriRequest,
   mapping: TResourceDefinition | null,
   internalUtils: TSriInternalUtils,
@@ -767,18 +753,11 @@ export type TBatchHandlerRecord = {
 // )
 
 /**
- * I believe schema should be set on the connection level and not the library level
- * so I am supporting it here already...
- *
- * Also adding an option here to run some sql when getting a new connection.
- * That option used to be in the root of TSriConfig and used to be called dbConnectionInitSql
- * EXAMPLE: "set random_page_cost = 1.1;"
+ * The database connection parameters (see TDatabaseConnectionParameters in db.ts):
+ * the connection itself (connectionString or host, port, ...), the pool (max, timeouts),
+ * the schema and the run-time parameters of every connection.
  */
-export interface IExtendedDatabaseConnectionParameters extends IConnectionParameters {
-  schema?: pgPromise.ValidSchema | ((dc: unknown) => pgPromise.ValidSchema);
-  // will be run
-  connectionInitSql?: string; // example "set random_page_cost = 1.1;",
-}
+export type IExtendedDatabaseConnectionParameters = TDatabaseConnectionParameters;
 
 export type TSriResult = {
   status: number;
@@ -821,9 +800,7 @@ export type TSriConfig = {
   /**
    * This is a global hook. It is called during configuration, before anything is done.
    */
-  startUp?: Array<
-    (dbT: pgPromise.IDatabase<unknown>, pgp: pgPromise.IMain<unknown, IClient>) => void
-  >;
+  startUp?: Array<(db: TSriDb, dbTypes: typeof pgTypes) => void>;
 
   /**
    * This is a global hook. New hook which will be called before each phase of a request is executed (phases are parts of requests,
@@ -840,7 +817,7 @@ export type TSriConfig = {
     (
       httpRequest: TSriHttpRequest,
       sriRequest: TSriRequest,
-      dbT: pgPromise.IDatabase<unknown>,
+      dbT: TSriDb,
       internalUtils: TSriInternalUtils,
     ) => void
   >;
@@ -851,11 +828,7 @@ export type TSriConfig = {
    * via the 'internal' interface.
    */
   transformInternalRequest?: Array<
-    (
-      dbT: pgPromise.IDatabase<unknown>,
-      internalSriRequest: TInternalSriRequest,
-      parentSriRequest: TSriRequest,
-    ) => void
+    (dbT: TSriDb, internalSriRequest: TInternalSriRequest, parentSriRequest: TSriRequest) => void
   >;
 
   /**
@@ -873,11 +846,7 @@ export type TSriConfig = {
    */
   afterRequest?: Array<(sriRequest: TSriRequest) => void>;
 
-  // cfr. https://github.com/vitaly-t/pg-promise/blob/master/typescript/pg-subset.d.ts
-  databaseConnectionParameters: IExtendedDatabaseConnectionParameters; // IConnectionOptions<IClient> do I need this type param?
-  // cfr. https://github.com/vitaly-t/pg-promise/blob/master/typescript/pg-promise.d.ts
-  // OPTIONAL, but useful if you want to enable some lifecycle hooks
-  databaseLibraryInitOptions?: pgPromise.IInitOptions;
+  databaseConnectionParameters: IExtendedDatabaseConnectionParameters;
 
   /**
    * When streaming a response, even if it takes a long time to send the next chunk,
@@ -963,15 +932,15 @@ export type TResolvedBatchHandlerRecord = Omit<TBatchHandlerRecord, "route"> & {
 };
 
 /**
- * pg-promise ColumnSets per resource, generated during configure()
+ * The columns per table, generated during configure()
  * (used for multi-row insert/update/delete queries).
  */
 export type TPgColumns = Record<
-  TUriPath, // resource type, e.g. "/persons"
+  string, // table name
   {
-    insert: pgPromise.ColumnSet;
-    update: pgPromise.ColumnSet;
-    delete: pgPromise.ColumnSet;
+    insert: TColumnSet;
+    update: TColumnSet;
+    delete: TColumnSet;
   }
 >;
 
@@ -999,9 +968,9 @@ export type TResolvedSriConfig = Omit<TSriConfig, "resources" | "logdebug"> &
     pgColumns: TPgColumns;
     batchHandlerMap: Partial<Record<THttpMethod, Array<TResolvedBatchHandlerRecord>>>;
     utils: unknown;
-    db: pgPromise.IDatabase<unknown>;
-    dbR: pgPromise.IDatabase<unknown>;
-    dbW: pgPromise.IDatabase<unknown>;
+    db: TSriDatabase;
+    dbR: TSriDatabase;
+    dbW: TSriDatabase;
   };
 
 /**

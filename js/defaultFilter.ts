@@ -1,4 +1,4 @@
-import { IDatabase } from "pg-promise";
+import type { TSriDb } from "./db";
 import { tableFromMapping } from "./common";
 import {
   SriError,
@@ -7,7 +7,6 @@ import {
   TResolvedSriConfig,
   TResourceDefinition,
 } from "./typeDefinitions";
-import { IClient } from "pg-promise/typescript/pg-subset";
 import { ParsedUrlQuery } from "querystring";
 
 type TParsedParam = {
@@ -208,14 +207,15 @@ function filterNumericOrTimestamp(
         .valueIn(
           isTimestamp ? `${filter.key}::timestamptz` : filter.key,
           value.split(",").map((v) => parseFunc(v)),
-          isTimestamp ? "timestamptz" : undefined,
+          // the values are parameters without a type: cast them, or they would be text
+          isTimestamp ? "timestamptz" : "numeric",
         )
         .sql(` OR "${filter.key}" IS NULL )`);
     } else {
       select.sql(` AND`).valueIn(
         filter.key,
         value.split(",").map((v) => parseFunc(v)),
-        isTimestamp ? "timestamptz" : undefined,
+        isTimestamp ? "timestamptz" : "numeric",
       );
     }
   } else if (filter.postfix === "Not") {
@@ -602,7 +602,7 @@ function defaultFilter(
   valueEnc: string,
   query: TPreparedSql,
   parameter: string,
-  _tx: IDatabase<unknown, IClient>,
+  _tx: TSriDb,
   _doCount: boolean,
   mapping: TResourceDefinition,
   _urlParameters: ParsedUrlQuery,

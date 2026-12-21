@@ -153,7 +153,7 @@ export default function (
     it("releases the db task when the client disconnects before processing starts", async function () {
       this.timeout(10000);
       const db = testContext.sriServerInstance!.db;
-      const poolMax: number = (db.$pool as any).options.max;
+      const poolMax: number = db.stats().max;
 
       // 1. occupy ALL pool connections so the request has to wait in startTask
       const held = await Promise.all(Array.from({ length: poolMax }, () => db.connect()));
@@ -170,15 +170,11 @@ export default function (
 
       // 3. release the connections: the pending startTask now gets one,
       //    AFTER the 'close' event has already fired
-      held.forEach((sco) => sco.done());
+      await Promise.all(held.map(({ release }) => release()));
       await sleep(1000);
 
       // 4. without the fix the streaming handler hangs and keeps its connection
-      assert.equal(
-        db.$pool.totalCount,
-        db.$pool.idleCount,
-        `pool not idle: total=${db.$pool.totalCount}, idle=${db.$pool.idleCount}`,
-      );
+      assert.equal(db.stats().reserved, 0, `pool not idle: reserved=${db.stats().reserved}`);
     });
   });
 }

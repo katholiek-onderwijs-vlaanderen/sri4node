@@ -219,9 +219,7 @@ Many properties of the sri4node config object have defaults and can be omitted.
 
 There is only 1 way to configure the database which sri4node uses:
 
-- Specify sri4nodeConfig.databaseConnectionParameters in the sri4node configuration.
-  - These are any format as supported by [connection syntax](https://github.com/vitaly-t/pg-promise/wiki/Connection-Syntax) of the DB library + a 'schema' property
-  - You can also specify the pg-promise [initialization options](http://vitaly-t.github.io/pg-promise/module-pg-promise.html) by adding a property databaseLibraryInitOptions
+- Specify sri4nodeConfig.databaseConnectionParameters in the sri4node configuration (see [Database](#database) below).
 
 These mechanisms have been made obsolete:
 
@@ -231,11 +229,43 @@ These mechanisms have been made obsolete:
 - [OBSOLETE > 2.3] ~~Specifying the database connection string in the DATABASE_URL environment variable~~
 - [OBSOLETE > 2.3] ~~Specifying the database connection string in the defaultdatabaseurl field in the sri4node configuration~~
 
+<a id="database"></a>
+
+### Database
+
+sri4node talks to PostgreSQL with [Bun.sql](https://bun.sh/docs/api/sql), Bun's built-in client (pg-promise is not used anymore).
+`databaseConnectionParameters` has these properties:
+
+- `connectionString` (e.g. `postgres://user:password@host:5432/database`), or `host`, `port`, `database`, `user` and `password`
+- `ssl`: `true`, TLS options, or a mode such as `'require'` or `'verify-full'`
+- `max`: the size of the pool (default 16)
+- `connectionTimeoutMillis`: how long to wait for a connection, both to open one and to get a free one of the pool (default 2 seconds); a request that gets no connection in time gets a 503 `too.busy`
+- `idleTimeoutMillis`: after how long an unused connection is closed (default 4 hours)
+- `schema`: the schema, or an array of schemas, of the search_path
+- `application_name`, `statement_timeout`, `idle_in_transaction_session_timeout`: set on every connection
+- `connection`: any other run-time parameters to set on every connection, e.g. `{ random_page_cost: 1.1 }`. They are sent when the connection opens, so they cost nothing.
+- `connectionInitSql`: SQL that runs once on every new connection before it is used. Prefer `connection` when it only sets parameters (`SET ...`): with `connectionInitSql` every query on the pool first has to check whether its connection was initialised.
+
+The database objects (`db`, and the `tx` or `t` that hooks and handlers get) offer the query methods of pg-promise that sri4node and its applications used, with the same meaning:
+`query`, `any`, `manyOrNone`, `many`, `one`, `oneOrNone`, `none`, `result` (`{ rows, rowCount, command }`), `tx(cb)` (a savepoint inside a transaction) and `task(cb)`.
+A query is a string with `$1`, `$2`, ... and an array of values (a single value that is not an array is also accepted), or an object `{ text, values }`.
+
+Values are converted to the same JavaScript values as before (sri4node parses the text that PostgreSQL sends with [pg-types](https://github.com/brianc/node-pg-types)), and parameters are sent as text without a type, as node-postgres did: the server infers the type from the query.
+Things that are different from pg-promise:
+
+- The query is not formatted by the library: the formatting filters of pg-promise (`$1:csv`, `$1:name`, `$1:raw`, `$1:json`, `^`, ...) and named parameters (`${name}`, an object as values) are not supported. Use `= ANY($1)` with an array instead of `IN ($1:csv)`, and build identifiers in the query text yourself.
+- A parameter that the server can not type from its context is text: `SELECT $1` returns a string and a `VALUES` list of numbers needs a cast (`$1::numeric`).
+- There are no `pgp.helpers`, `PreparedStatement` or `ParameterizedQuery`; `databaseLibraryInitOptions` is gone.
+- Errors of PostgreSQL have the SQLSTATE in `code` (e.g. `'23505'`), as before, and also `constraint`, `detail`, `table`, ... A query that returns an unexpected number of rows (`one`, `none`, ...) throws a `sri4node.QueryResultError`.
+- To register a type parser, use the second argument of the [startUp](#startup) hook (pg-types): `dbTypes.setTypeParser(oid, parser)`.
+
+`sri4node.createDatabase(databaseConnectionParameters)` creates a separate pool (close it with `close()`).
+
 To log the database interaction, enable the log channels `sql` (every query with its values) and `db` (start, commit and rollback of tasks and transactions), see [Logging](#logging).
 
 <a id="configure"></a>
 Next step is to pass an HTTP adapter for your app and the sri4node config object to the async sri4node configure function. The configure function registers its middleware and routes on the app (through the adapter), and returns a sriServerInstance object containing
-a reference to pgp (an initialised version of the pgPromise library, see http://vitaly-t.github.io/pg-promise), db (pgPromise database object, see http://vitaly-t.github.io/pg-promise/Database.html) and a close() function.
+db (the database, see [Database](#database); `db.stats()` gives the size of the pool and the number of connections in use) and a close() function.
 
     const sriServerInstance = await sri4node.configure(sri4node.honoAdapter(app), sriConfig);
 
@@ -320,13 +350,13 @@ Gobal hooks can be defined in the root of the sri4node config and are called for
 #### startUp
 
 ```javascript
-startUp(db, pgp);
+startUp(db, dbTypes);
 ```
 
 This function is called during sri4node configuration, before anything is registered on the HTTP framework.
 It is only called once during the lifetime of an sri4node instance.
 It can be used to check and update the db schema before starting the API,
-or to do very specific stuff on the pgp library instance.
+or to register type parsers with `dbTypes` (pg-types, e.g. `dbTypes.setTypeParser(oid, parser)`).
 
 #### transformRequest
 
@@ -380,7 +410,7 @@ These functions replace [validate](###validate) and [secure](###secure). They ar
 - `beforeInsert( tx, sriRequest, [ { permalink: …, incoming: { … }, stored: null } ] ) )`
 - `beforeDelete( tx, sriRequest, [ { permalink: …, incoming: null, stored: { … } } ] ) )`
 
-The tx is a task or transaction object (a task in case of read-only context [GET], a transaction in case of possible write context [PUT,POST,DELETE]) from the pg-promise library, so you can do DB queries (_a validation check that can only be done by querying other resources too_) or updates (_maybe some logging_) here if needed. `tx.query(...)`
+The tx is a task or transaction object (a task in case of read-only context [GET], a transaction in case of possible write context [PUT,POST,DELETE]) (see [Database](#database)), so you can do DB queries (_a validation check that can only be done by querying other resources too_) or updates (_maybe some logging_) here if needed. `tx.query(...)`
 
 The last parameter will always be an array (but it will most of the time only contain one element, but in the case of lists it could have many element). This makes it easy to implement this function once with an `array.forEach( x => ... )` and allows you to make optimizations (if possible) for list queries.
 
@@ -718,10 +748,7 @@ Remark: the raw url A and all raw urls in list B needs to be of the same type [r
 
 - [OBSOLETE] ~~dbConnectionInitSql~~ (use databaseConnectionParameters.connectionInitSql instead): optional sql string which will be executed at the start of each new database connection
 
-By default sri4node will initialize the database connection based on the sri4node configuration object. But one can also pass database connection(s) to sri4node (initialized with the pgInit and/or pgConnect functions - see also General Utilities, just below) in case extreme customization is required (you should be able to handle almost all cases by specifying databaseConnectionParameters and databaseLibraryInitOptions). These database connection(s) can be passed with following fields in the sri4node configuration object:
-
-- db: a pgp database connection object,
-- dbR and dbW: two pgp database connection objects, one for reading and one for writing (can be used when working with database followers)
+sri4node initializes the database connection based on databaseConnectionParameters in the sri4node configuration object (see [Database](#database)).
 
 ## Reserved and required fields (mandatory)
 
@@ -962,7 +989,7 @@ Optionally `alterMapping` can be used to create an altered mapping version for t
 
 - `alterMapping`: function (mapping) => {}
 
-Optionally `readOnly` can be set to `true` to get a task pg-promise object instead of a transaction object in the custom route handler.
+Optionally `readOnly` can be set to `true` to get a task object instead of a transaction object in the custom route handler.
 
 The possbile scenario's:
 

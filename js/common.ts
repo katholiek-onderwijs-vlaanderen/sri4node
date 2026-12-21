@@ -1,8 +1,6 @@
 /* Internal utilities for sri4node */
-import { pEvent } from "./promiseUtils";
 import { URL } from "url";
 import { bindHttpResponse, TSriHttpRequest, TSriHttpResponse } from "./httpAdapter";
-import pgPromise, { IInitOptions } from "pg-promise";
 import { randomUUID as uuidv4 } from "crypto";
 import util from "util";
 
@@ -31,14 +29,17 @@ import {
   TSriRequestBody,
 } from "./typeDefinitions";
 import url from "url";
-import EventEmitter from "events";
 import path from "path";
 import { getReqId } from "./requestContext";
 import type { JSONSchema4 } from "json-schema";
-import { IClient } from "pg-promise/typescript/pg-subset";
 import { originalConsole } from "./consoleProxy";
-
-let pgp: pgPromise.IMain; // will be initialized at pgConnect
+import {
+  createDatabase,
+  formatQuery,
+  registerSri4nodeTypeParsers,
+  TSriDatabase,
+  TSriDb,
+} from "./db";
 
 const logBuffer: { [k: string]: string[] } = {};
 
@@ -678,104 +679,15 @@ function transformObjectToRow(
 }
 
 /**
- * Here we initalize the instance of the pgPromise LIBRARY.
- *
- * For some reason, setting the default schema is done on the library level
- * instead of the connection level...
- *
- * @param pgpInitOptions
- * @param extraOptions
- */
-async function pgInit(
-  pgpInitOptions: IInitOptions = {},
-  extraOptions: {
-    schema?: pgPromise.ValidSchema | ((dc: any) => pgPromise.ValidSchema) | undefined;
-    connectionInitSql?: string;
-  },
-) {
-  const pgpInitOptionsUpdated: IInitOptions = {
-    schema: extraOptions.schema,
-    ...pgpInitOptions,
-    connect:
-      extraOptions.connectionInitSql === undefined
-        ? pgpInitOptions.connect
-        : ({ client, dc, useCount }) => {
-            if (useCount === 0) {
-              client.query(extraOptions.connectionInitSql);
-            }
-            if (pgpInitOptions.connect) {
-              pgpInitOptions.connect({ client, dc, useCount });
-            }
-          },
-  };
-
-  pgp = pgPromise(pgpInitOptionsUpdated);
-
-  // The node pg library assumes by default that values of type 'timestamp without time zone' are in local time.
-  //   (a deliberate choice, see https://github.com/brianc/node-postgres/issues/429)
-  // In the case of sri4node storing in UTC makes more sense as input data arrives in UTC format. Therefore we
-  // override the pg handler for type 'timestamp without time zone' with one that appends a 'Z' before conversion
-  // to a JS Date object to indicate UTC.
-  if (pgp) {
-    pgp.pg.types.setTypeParser(1114, (s) => new Date(`${s}Z`));
-
-    pgp.pg.types.setTypeParser(1184, (s) => {
-      const match = s.match(/\.\d\d\d(\d{0,3})\+/);
-      let microseconds = "";
-      if (match !== null) {
-        microseconds = match[1];
-      }
-
-      const isoWithoutMicroseconds = new Date(s).toISOString();
-      const isoWithMicroseconds = `${
-        isoWithoutMicroseconds.substring(0, isoWithoutMicroseconds.length - 1) + microseconds
-      }Z`;
-      return isoWithMicroseconds;
-    });
-
-    pgp.pg.types.setTypeParser(20, BigInt);
-    pgp.pg.types.setTypeParser(1700, (val) => parseFloat(val));
-    (BigInt.prototype as any).toJSON = function () {
-      return this.toString();
-    };
-  } else {
-    throw "pgPromise not initialized!";
-  }
-}
-
-/**
- * The mechanism to know how to connect to the DB used to be messy,
- * with one config property called defaultdatabaseurl,
- * next to another mechanism that read the databaseurl from the environment variables
- * but the only way to pass a schema being through environment variables.
- *
- * We want a single mechanism to configure sri4node, and that is through a json-object.
- *
- * Also: sri4node only supported a connection string, whereas the underlying node-postgres
- * library also supports a connection object.
- *
- * So the new mechanism will simply pass the section about the database from the config-object
- * (maybe filling in a few defaults where properties are missing) to the pg library.
- * This way we not only support a connection string but also other ways of connecting to the database.
- *
- * What about schema? Shouldn't that simply be running 'set search_path=...'
- * on any new connection before handing it over to someone to use it?
+ * Creates the pool of connections to the database, with the databaseConnectionParameters of
+ * the configuration (see TDatabaseConnectionParameters for the defaults).
  *
  * @param sriConfig sriConfig object
- * @returns {pgPromise.IDatabase} the database connection
+ * @returns {TSriDatabase} the database
  */
-async function pgConnect(sri4nodeConfig: TSriConfig) {
-  // FIRST INITIALIZE THE LIBRARY IF IT HASN'T BEEN INITIALIZED BEFORE
-  if (!pgp) {
-    const extraOptions = {
-      schema: sri4nodeConfig.databaseConnectionParameters.schema,
-      connectionInitSql: sri4nodeConfig.databaseConnectionParameters.connectionInitSql,
-    };
-    pgInit(sri4nodeConfig.databaseLibraryInitOptions, extraOptions);
-  }
+async function pgConnect(sri4nodeConfig: TSriConfig): Promise<TSriDatabase> {
+  registerSri4nodeTypeParsers();
 
-  // this should ideally be be a simple clone of sri4nodeConfig.databaseConnectionParameters but
-  // there is a bit of messing about going on afterwards to turn it into the actual connection object
   const cn: IExtendedDatabaseConnectionParameters = {
     // first some defaults, but override them with whatever is in the config
     max: 16,
@@ -789,7 +701,7 @@ async function pgConnect(sri4nodeConfig: TSriConfig) {
     `Using database connection object : [${JSON.stringify(maskDatabaseConnectionParameters(cn))}]`,
   );
 
-  return pgp(cn);
+  return createDatabase(cn);
 }
 
 /**
@@ -837,46 +749,21 @@ function maskConnectionString(connectionString: string): string {
 }
 
 /**
- * @type {{ name: string, text: string }} details
- * @returns a prepared statement that can be used with tx.any() or similar functions
+ * Runs the query of a query object (see prepareSQL) and returns the rows.
+ * The time it takes is added to the Server-Timing header of the request.
  */
-function createPreparedStatement(details: pgPromise.IPreparedStatement | undefined) {
-  return new pgp.PreparedStatement(details);
+async function pgExec(db: TSriDb, query, sriRequest?: TSriRequest) {
+  return (await pgResult(db, query, sriRequest)).rows;
 }
 
-// Q wrapper for executing SQL statement on a node-postgres client.
-//
-// Instead the db object is a node-postgres Query config object.
-// See : https://github.com/brianc/node-postgres/wiki/Client#method-query-prepared.
-//
-// name : the name for caching as prepared statement, if desired.
-// text : The SQL statement, use $1,$2, etc.. for adding parameters.
-// values : An array of java values to be inserted in $1,$2, etc..
-//
-// It returns a Q promise to allow chaining, error handling, etc.. in Q-style.
-async function pgExec(db: pgPromise.IDatabase<unknown, IClient>, query, sriRequest?: TSriRequest) {
+/**
+ * Runs the query of a query object (see prepareSQL) and returns the result
+ * ({ rows, rowCount, command }).
+ */
+async function pgResult(db: TSriDb, query, sriRequest?: TSriRequest) {
   const { sql, values } = query.toParameterizedSql();
 
-  debug("sql", () => pgp?.as.format(sql, values));
-
-  const hrstart = process.hrtime();
-  const result = await db.query(sql, values);
-  const hrElapsed = process.hrtime(hrstart);
-  if (sriRequest) {
-    setServerTimingHdr(sriRequest, "db", hrtimeToMilliseconds(hrElapsed));
-  }
-
-  return result;
-}
-
-async function pgResult(
-  db: pgPromise.IDatabase<unknown, IClient>,
-  query,
-  sriRequest?: TSriRequest,
-) {
-  const { sql, values } = query.toParameterizedSql();
-
-  debug("sql", () => pgp?.as.format(sql, values));
+  debug("sql", () => formatQuery(sql, values));
 
   const hrstart = process.hrtime();
   const result = await db.result(sql, values);
@@ -888,155 +775,84 @@ async function pgResult(
   return result;
 }
 
-async function startTransaction(
-  db: pgPromise.IDatabase<unknown, IClient>,
-  mode = new pgp.txMode.TransactionMode(),
-) {
+const tooBusyError = () =>
+  new SriError({
+    status: 503,
+    errors: [
+      {
+        code: "too.busy",
+        msg: "The request could not be processed as the database is too busy right now. Try again later.",
+      },
+    ],
+  });
+
+/**
+ * Starts a transaction (a savepoint when db is a transaction) with deferred constraints.
+ * resolveTx commits it (after checking the constraints), rejectTx rolls it back.
+ *
+ * @param mode e.g. 'ISOLATION LEVEL SERIALIZABLE'
+ * @throws a 503 SriError when no transaction could be started (no connection available)
+ */
+async function startTransaction(db: TSriDb, mode?: string) {
   debug("db", "++ Starting database transaction.");
 
-  const eventEmitter = new EventEmitter();
-
-  const txWrapper = async (emitter: EventEmitter) => {
-    // This wrapper run async without being awaited. This has some consequences:
-    //   * errors are not passed the usual way, but via the 'tDone' event
-    //   * debug() does not log the correct reqId
-    try {
-      await db.tx({ mode }, async (tx) => {
-        emitter.emit("txEvent", tx);
-        const how = await pEvent(emitter, "terminate");
-        if (how === "reject") {
-          throw "txRejected";
-        }
-      });
-      emitter.emit("txDone");
-    } catch (err) {
-      // 'txRejected' as err is expected behaviour in case rejectTx is called
-      //
-      // Other possible "expected" error is the error which occurs after a db
-      // connection error (which already resulted in error for the current
-      // request). In that case the transaction rollback also generates
-      // an error, which we will ignore (unfortunatly pg-promise does nog use
-      // an error code so we need to check on the error message).
-      if (
-        err === "txRejected" ||
-        (err.message === "Client has encountered a connection error and is not queryable" &&
-          err.query === "rollback")
-      ) {
-        emitter.emit("txDone");
-      } else {
-        emitter.emit("txDone", err);
-      }
-    }
-  };
-
+  let started: Awaited<ReturnType<TSriDb["begin"]>> | undefined;
   try {
-    const tx: pgPromise.ITask<any> = await new Promise((resolve, reject) => {
-      let resolved = false;
-      eventEmitter.on("txEvent", (tx) => {
-        resolve(tx);
-        resolved = true;
-      });
-      eventEmitter.on("txDone", (err) => {
-        if (!resolved) {
-          error({
-            msg: "Database transaction ended with an error.",
-            error: errorToLogObject(err),
-          });
-          reject(err);
-        }
-      });
-      txWrapper(eventEmitter);
-    });
+    started = await db.begin(mode);
     debug("db", "Got db tx object.");
-
-    await tx.none("SET CONSTRAINTS ALL DEFERRED;");
-
-    const terminateTx = (how) => async () => {
-      if (how !== "reject") {
-        await tx.none("SET CONSTRAINTS ALL IMMEDIATE;");
-      }
-      eventEmitter.emit("terminate", how);
-      const res = await pEvent(eventEmitter, "txDone");
-      if (res !== undefined) {
-        throw res;
-      }
-    };
-
-    return {
-      tx,
-      resolveTx: terminateTx("resolve"),
-      rejectTx: terminateTx("reject"),
-    };
+    await started.tx.none("SET CONSTRAINTS ALL DEFERRED;");
   } catch (err) {
     error({
       msg: "Could not start database transaction.",
       error: errorToLogObject(err),
     });
-    throw new SriError({
-      status: 503,
-      errors: [
-        {
-          code: "too.busy",
-          msg: "The request could not be processed as the database is too busy right now. Try again later.",
-        },
-      ],
-    });
+    await started?.rollback();
+    throw tooBusyError();
   }
+  const { tx, commit, rollback } = started;
+
+  return {
+    tx,
+    resolveTx: async () => {
+      try {
+        await tx.none("SET CONSTRAINTS ALL IMMEDIATE;");
+      } catch (err) {
+        await rollback();
+        throw err;
+      }
+      await commit();
+    },
+    rejectTx: rollback,
+  };
 }
 
-async function startTask(db: pgPromise.IDatabase<unknown, IClient>) {
+/**
+ * Takes a connection of the pool until endTask is called.
+ *
+ * @throws a 503 SriError when no connection is available in time
+ */
+async function startTask(db: TSriDb) {
   debug("db", "++ Starting database task.");
-
-  let taskResolve: (() => void) | undefined;
-
   try {
-    const taskPromise = new Promise<{ t: pgPromise.ITask<unknown>; endTask: () => Promise<void> }>(
-      (resolve, reject) => {
-        db.task(async (t) => {
-          debug("db", "Got db t object.");
-
-          const endTask = async () => {
-            debug("db", "++ Terminating database task.");
-            if (taskResolve) {
-              taskResolve();
-            }
-          };
-
-          resolve({ t, endTask });
-
-          // Wait until endTask is called
-          await new Promise<void>((resolveTask) => {
-            taskResolve = resolveTask;
-          });
-
-          debug("db", "db task done.");
-        }).catch(reject);
+    const { t, release } = await db.connect();
+    debug("db", "Got db t object.");
+    return {
+      t,
+      endTask: async () => {
+        debug("db", "++ Terminating database task.");
+        await release();
+        debug("db", "db task done.");
       },
-    );
-
-    return await taskPromise;
+    };
   } catch (err) {
     error({
       msg: "Could not start database task.",
       error: errorToLogObject(err),
     });
-    throw new SriError({
-      status: 503,
-      errors: [
-        {
-          code: "too.busy",
-          msg: "The request could not be processed as the database is too busy right now. Try again later.",
-        },
-      ],
-    });
+    throw tooBusyError();
   }
 }
-
-async function installVersionIncTriggerOnTable(
-  db: pgPromise.IDatabase<unknown, IClient>,
-  tableName: string,
-  schemaName?: string,
-) {
+async function installVersionIncTriggerOnTable(db: TSriDb, tableName: string, schemaName?: string) {
   // 2023-09: at a certain point we added the schemaname to the triggername which causes problems when
   // copying a database to another schema (trigger gets created twice), so we'll use the
   const tgNameToBeDropped = `vsko_resource_version_trigger_${
@@ -1179,10 +995,6 @@ function getParentSriRequestFromRequestMap(
   // do not copy the whole map into an array just to get the first element (expensive for big batches)
   const sriRequest = sriRequestMap.values().next().value as TSriRequest;
   return getParentSriRequest(sriRequest, recurse);
-}
-
-function getPgp() {
-  return pgp;
 }
 
 /**
@@ -1521,12 +1333,10 @@ export {
   sqlColumnNames,
   transformObjectToRow,
   transformRowToObject,
-  pgInit,
   pgConnect,
   maskDatabaseConnectionParameters,
   pgExec,
   pgResult,
-  createPreparedStatement,
   startTransaction,
   startTask,
   installVersionIncTriggerOnTable,
@@ -1536,7 +1346,6 @@ export {
   settleResultsToSriResults,
   createReadableStream,
   getParentSriRequestFromRequestMap,
-  getPgp,
   generateSriRequest,
   checkSriConfigWithDb,
   findPropertyInJsonSchema,

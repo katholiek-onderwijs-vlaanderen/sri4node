@@ -48,9 +48,10 @@
     "busboy": "1.6.0",
     "fast-json-patch": "^3.0.0-1",
     "json-stream-stringify": "^3.1.2",
-    "pg-promise": "^11.15.0"
+    "pg-types": "^2.2.0"
   },
   "devDependencies": {
+    "@types/bun": "^1.5.0",
     "@types/chai": "^4.3.0",
     "@types/mocha": "^9.0.0",
     "@types/node": "^26.6.6",

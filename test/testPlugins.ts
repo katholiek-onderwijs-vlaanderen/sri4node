@@ -12,8 +12,7 @@ import * as sri4nodeTS from "../index"; // index is needed, otherwise it will us
 import { Hono } from "hono";
 
 import * as context from "./context";
-import { IDatabase } from "pg-promise";
-import { IClient } from "pg-promise/typescript/pg-subset";
+import type { TSriDb } from "../js/db";
 
 /**
  * User this function to add a spy if none is present hyet, and if one is present, to reset
@@ -49,12 +48,12 @@ export default function (
     plugins: [
       {
         uuid: "plugin 1",
-        install: (_sriConfig: TSriConfig, _db: IDatabase<unknown, IClient>) => {},
+        install: (_sriConfig: TSriConfig, _db: TSriDb) => {},
         close: () => {},
       },
       {
         // no uuid !
-        install: (_sriConfig: TSriConfig, _db: IDatabase<unknown, IClient>) => {},
+        install: (_sriConfig: TSriConfig, _db: TSriDb) => {},
         close: () => {},
       },
     ],
@@ -158,7 +157,7 @@ export default function (
             ...(sriBaseConfig.plugins ?? []),
             {
               uuid: sriBaseConfig.plugins?.[0].uuid,
-              install: (_sriConfig: TSriConfig, _db: IDatabase<unknown, IClient>) => {},
+              install: (_sriConfig: TSriConfig, _db: TSriDb) => {},
               close: () => {},
             },
           ],
@@ -200,7 +199,7 @@ export default function (
             ...(sriBaseConfig.plugins ?? []),
             {
               uuid: "plugin 3",
-              install: (_sriConfig: TSriConfig, _db: IDatabase<unknown, IClient>) => {},
+              install: (_sriConfig: TSriConfig, _db: TSriDb) => {},
             },
           ],
           startUp: [spy(() => {})],
@@ -238,14 +237,14 @@ export default function (
             ...(sriBaseConfig.plugins ?? []),
             {
               uuid: "plugin 3",
-              install: (_sriConfig: TSriConfig, _db: IDatabase<unknown, IClient>) => {},
+              install: (_sriConfig: TSriConfig, _db: TSriDb) => {},
               close: () => {
                 throw new Error("close failed");
               },
             },
             {
               uuid: "plugin 4",
-              install: (_sriConfig: TSriConfig, _db: IDatabase<unknown, IClient>) => {},
+              install: (_sriConfig: TSriConfig, _db: TSriDb) => {},
               close: () => {},
             },
           ],

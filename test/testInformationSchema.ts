@@ -61,7 +61,7 @@ export default function (testContext: { sriServerInstance: null | TSriServerInst
       );
       // registered in a startUp hook in test/context.ts, before sri4node registers its own parsers
       // eslint-disable-next-line @typescript-eslint/no-var-requires
-      const pgTypes = require("pg").types;
+      const pgTypes = require("pg-types");
       assert.equal(pgTypes.getTypeParser(oid, "text"), customEnumArrayParser);
     });
 
@@ -79,7 +79,7 @@ export default function (testContext: { sriServerInstance: null | TSriServerInst
            LEFT JOIN information_schema.element_types e
              ON ((c.table_catalog, c.table_schema, c.table_name, 'TABLE', c.dtd_identifier)
                 = (e.object_catalog, e.object_schema, e.object_name, e.object_type, e.collection_type_identifier))
-          WHERE c.table_schema = $1 AND c.table_name IN ($2:csv)`,
+          WHERE c.table_schema = $1 AND c.table_name = ANY($2)`,
         [schema, tableNames],
       );
       const rowsByTable = groupBy(rows, (r) => r.table_name);

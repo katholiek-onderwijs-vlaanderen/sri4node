@@ -20,8 +20,7 @@ import {
 import utils from "./utils";
 import { serveHono, TTestServer } from "./serveHono";
 
-import { IDatabase, IMain } from "pg-promise";
-import { IClient } from "pg-promise/typescript/pg-subset";
+import type { TSriDb } from "../js/db";
 
 let configCache: TSriConfig;
 
@@ -55,13 +54,13 @@ function config(
     }),
 
     startUp: [
-      async (db: IDatabase<unknown, IClient>, pgp: IMain) => {
-        // crash if either db or pgp is undefined
+      async (db: TSriDb, dbTypes) => {
+        // crash if either db or dbTypes is undefined
         if (!db?.connect) {
           throw new Error("startUp hook error: db parameter is not what we expected");
         }
-        if (!pgp?.pg) {
-          throw new Error("startUp hook error: pgp parameter is not what we expected");
+        if (!dbTypes?.setTypeParser) {
+          throw new Error("startUp hook error: dbTypes parameter is not what we expected");
         }
 
         // add a useless trigger to the countries table
@@ -85,12 +84,12 @@ function config(
           LANGUAGE 'plpgsql';
               `);
       },
-      async (db: IDatabase<unknown, IClient>, pgp: IMain) => {
+      async (db: TSriDb, dbTypes) => {
         // register a custom parser for an array of a user-defined type: sri4node should keep it
         const { oid } = await db.one(
           "SELECT 'sri4node._operationenum'::regtype::oid::integer AS oid",
         );
-        pgp.pg.types.setTypeParser(oid, customEnumArrayParser);
+        dbTypes.setTypeParser(oid, customEnumArrayParser);
       },
     ],
     beforePhase: [

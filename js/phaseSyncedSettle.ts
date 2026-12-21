@@ -7,8 +7,7 @@ import {
   TSriInternalUtils,
 } from "./typeDefinitions";
 import { debug, error, errorToLogObject, getParentSriRequestFromRequestMap } from "./common";
-import { IDatabase } from "pg-promise";
-import { IClient } from "pg-promise/typescript/pg-subset";
+import type { TSriDb } from "./db";
 import { applyHooks } from "./hooks";
 
 import { randomUUID as uuidv4 } from "crypto";
@@ -61,7 +60,7 @@ class PhaseSyncer {
 
   constructor(
     fun: TSriRequestHandlerForPhaseSyncer,
-    args: readonly [IDatabase<unknown>, TSriRequest, TResourceDefinition | null, TSriInternalUtils],
+    args: readonly [TSriDb, TSriRequest, TResourceDefinition | null, TSriInternalUtils],
     ctrlEmitter: QueueingEmitter,
   ) {
     this.ctrlEmitter = ctrlEmitter;
@@ -131,12 +130,7 @@ async function phaseSyncedSettle(
   jobList: Array<
     readonly [
       TSriRequestHandlerForPhaseSyncer,
-      readonly [
-        IDatabase<unknown, IClient>,
-        TSriRequest,
-        TResourceDefinition | null,
-        TSriInternalUtils,
-      ],
+      readonly [TSriDb, TSriRequest, TResourceDefinition | null, TSriInternalUtils],
     ]
   >,
   { concurrency, beforePhaseHooks }: { concurrency?: number; beforePhaseHooks?: any[] } = {},

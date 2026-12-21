@@ -2,6 +2,7 @@ import { assert, config } from "chai";
 import exec from "await-exec";
 import { Server } from "http";
 import { TSriServerInstance } from "../sri4node";
+import { createDatabase } from "../js/db";
 import { getConfiguration } from "./context";
 
 /**
@@ -16,10 +17,7 @@ async function breakDbConnections(sriServerInstance: TSriServerInstance | null) 
   // );
 
   const sri4nodeConfig = getConfiguration();
-  const dbConnection = sriServerInstance?.pgp(sri4nodeConfig.databaseConnectionParameters);
-  if (!dbConnection) {
-    throw new Error("[breakDbconnections] Database connection is not available");
-  }
+  const dbConnection = createDatabase({ ...sri4nodeConfig.databaseConnectionParameters, max: 1 });
 
   // const result = await dbConnection?.query("SELECT * FROM pg_stat_activity WHERE /* pg_stat_activity.datname = 'postgres' AND */ pid <> pg_backend_pid();");
 
@@ -30,6 +28,7 @@ async function breakDbConnections(sriServerInstance: TSriServerInstance | null) 
     WHERE pg_stat_activity.datname = 'postgres' AND
       pid <> pg_backend_pid();`,
   );
+  await dbConnection.close();
 }
 
 export default function (

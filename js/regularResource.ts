@@ -19,7 +19,6 @@ import {
   getParentSriRequestFromRequestMap,
   tableFromMapping,
   typeToMapping,
-  getPgp,
   findPropertyInJsonSchema,
 } from "./common";
 import { prepareSQL } from "./queryObject";
@@ -28,7 +27,8 @@ import { applyHooks } from "./hooks";
 import * as expand from "./expand";
 // import { expand } from './expand';
 import { PhaseSyncer } from "./phaseSyncedSettle";
-import { IDatabase } from "pg-promise";
+import { formatQuery, type TSriDb } from "./db";
+import { buildInsert, buildUpdate } from "./sqlHelpers";
 
 const ajv = new Ajv({ coerceTypes: true }); // options can be passed, e.g. {allErrors: true}
 addFormats(ajv);
@@ -149,7 +149,7 @@ const beforePhaseQueryByKey: TBeforePhase = async function (sriRequestMap, _jobM
 
 async function getRegularResource(
   phaseSyncer: PhaseSyncer,
-  tx: IDatabase<unknown>,
+  tx: TSriDb,
   sriRequest: TSriRequest,
   mapping: TResourceDefinition,
 ) {
@@ -236,14 +236,14 @@ function getSchemaValidationErrors(json, schema, validateSchema) {
  * Will fetch the previous version from DB, patch it, then continue as if it were a regular PUT
  *
  * @param {PhaseSyncer} phaseSyncer
- * @param {IDatabase} tx
+ * @param {TSriDb} tx
  * @param {TSriRequest} sriRequest
  * @param {TResourceDefinition} mapping
  * @param {*} previousQueriedByKey
  */
 async function preparePatchInsideTransaction(
   phaseSyncer: PhaseSyncer,
-  tx: IDatabase<unknown>,
+  tx: TSriDb,
   sriRequest: TSriRequest,
   mapping: TResourceDefinition,
 ) {
@@ -478,7 +478,12 @@ async function beforePhaseInsertUpdateDelete(sriRequestMap, _jobMap, _pendingJob
   };
   throwIfDbTUndefined(sriRequest);
 
-  const pgp = getPgp();
+  const runAll = async (statements: Array<{ text: string; values: unknown[] }>) => {
+    for (const { text, values } of statements) {
+      debug("sql", () => formatQuery(text, values));
+      await sriRequest.dbT?.none(text, values);
+    }
+  };
 
   delete sriRequest.multiInsertFailed;
   delete sriRequest.multiUpdateFailed;
@@ -493,10 +498,8 @@ async function beforePhaseInsertUpdateDelete(sriRequestMap, _jobMap, _pendingJob
       const table = tableFromMapping(typeToMapping(type));
       const cs = global.sri4node_configuration.pgColumns[table].insert;
 
-      // generating a multi-row insert query:
-      const query = pgp.helpers.insert(rows, cs);
       try {
-        await sriRequest.dbT?.none(query);
+        await runAll(buildInsert(rows, cs));
       } catch (err) {
         sriRequest.multiInsertFailed = true;
         if (err.code === "25P02") {
@@ -521,10 +524,10 @@ async function beforePhaseInsertUpdateDelete(sriRequestMap, _jobMap, _pendingJob
       const table = tableFromMapping(typeToMapping(type));
       const cs = global.sri4node_configuration.pgColumns[table].update;
       const keyDbType = global.sri4node_configuration.informationSchema[type].key.type;
-      const update = `${pgp.helpers.update(rows, cs)} WHERE "$$meta.deleted" = false AND v.key::${keyDbType} = t.key::${keyDbType}`;
+      const where = `WHERE "$$meta.deleted" = false AND v.key::${keyDbType} = t.key::${keyDbType}`;
 
       try {
-        await sriRequest.dbT?.none(update);
+        await runAll(buildUpdate(rows, cs, where));
       } catch (err) {
         sriRequest.multiUpdateFailed = true;
         if (err.code === "25P02") {
@@ -549,10 +552,10 @@ async function beforePhaseInsertUpdateDelete(sriRequestMap, _jobMap, _pendingJob
       const table = tableFromMapping(typeToMapping(type));
       const cs = global.sri4node_configuration.pgColumns[table].delete;
       const keyDbType = global.sri4node_configuration.informationSchema[type].key.type;
-      const update = `${pgp.helpers.update(rows, cs)} WHERE t."$$meta.deleted" = false AND v.key::${keyDbType} = t.key::${keyDbType}`;
+      const where = `WHERE t."$$meta.deleted" = false AND v.key::${keyDbType} = t.key::${keyDbType}`;
 
       try {
-        await sriRequest.dbT?.none(update);
+        await runAll(buildUpdate(rows, cs, where));
       } catch (err) {
         sriRequest.multiDeleteFailed = true;
         if (err.code === "25P02") {
@@ -629,7 +632,7 @@ async function handlePutResult(
 
 async function createOrUpdateRegularResource(
   phaseSyncer: PhaseSyncer,
-  tx: IDatabase<unknown>,
+  tx: TSriDb,
   sriRequest: TSriRequest,
   mapping: TResourceDefinition,
 ) {
@@ -661,7 +664,7 @@ async function createOrUpdateRegularResource(
 
 async function patchRegularResource(
   phaseSyncer: PhaseSyncer,
-  tx: IDatabase<unknown>,
+  tx: TSriDb,
   sriRequest: TSriRequest,
   mapping: TResourceDefinition,
 ) {
@@ -695,7 +698,7 @@ async function patchRegularResource(
 
 async function deleteRegularResource(
   phaseSyncer: PhaseSyncer,
-  tx: IDatabase<unknown>,
+  tx: TSriDb,
   sriRequest: TSriRequest,
   mapping: TResourceDefinition,
 ) {

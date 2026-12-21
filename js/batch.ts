@@ -4,7 +4,7 @@ import { JsonStreamStringify } from "json-stream-stringify";
 import EventEmitter from "events";
 import { getReqId } from "./requestContext";
 import { httpResponseOf } from "./httpAdapter";
-import { IDatabase } from "pg-promise";
+import type { TSriDb } from "./db";
 
 import { applyHooks } from "./hooks";
 import { phaseSyncedSettle } from "./phaseSyncedSettle";
@@ -220,7 +220,7 @@ const batchOperation: TSriRequestHandlerForBatch = async function batchOperation
           const batchJobs: Array<
             [
               TSriRequestHandlerForPhaseSyncer,
-              [IDatabase<unknown>, TSriRequest, TResourceDefinition, TSriInternalUtils],
+              [TSriDb, TSriRequest, TResourceDefinition, TSriInternalUtils],
             ]
           > = await pMap(
             batch,
@@ -276,7 +276,7 @@ const batchOperation: TSriRequestHandlerForBatch = async function batchOperation
 
           await pEachSeries(results, async (res: any, idx) => {
             const [_tx, innerSriRequest, mapping, internalUtils]: [
-              IDatabase<unknown>,
+              TSriDb,
               TSriRequest,
               TResourceDefinition,
               TSriInternalUtils,
@@ -351,7 +351,7 @@ const batchOperationStreaming: TSriRequestHandlerForBatch = async (
   try {
     let batchFailed = false;
 
-    const handleBatchStreaming = async (batch: TSriBatchArray, tx: IDatabase<unknown>) => {
+    const handleBatchStreaming = async (batch: TSriBatchArray, tx: TSriDb) => {
       if (batch.every((element) => Array.isArray(element))) {
         debug("batch", "Handling batch list");
         return pMap(
@@ -368,7 +368,7 @@ const batchOperationStreaming: TSriRequestHandlerForBatch = async (
           const batchJobs: Array<
             [
               TSriRequestHandlerForPhaseSyncer,
-              [IDatabase<unknown>, TSriRequest, TResourceDefinition, TSriInternalUtils],
+              [TSriDb, TSriRequest, TResourceDefinition, TSriInternalUtils],
             ]
           > = await pMap(
             batch,

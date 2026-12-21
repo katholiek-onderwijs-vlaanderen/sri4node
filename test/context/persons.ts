@@ -377,10 +377,10 @@ export default function (sri4node: typeof Sri4Node) {
 
           // store jpg attachment as person picture
           const data = fs.readFileSync("test/files/test.jpg");
-          await tx.none("UPDATE persons SET picture=${data} WHERE key=${key}", {
+          await tx.none("UPDATE persons SET picture=$1 WHERE key=$2", [
             data,
-            key: sriRequest.params.key,
-          });
+            sriRequest.params.key,
+          ]);
 
           stream.push("OK");
         },

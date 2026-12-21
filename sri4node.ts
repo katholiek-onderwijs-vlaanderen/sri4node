@@ -10,7 +10,8 @@ import * as util from "util";
 
 import Ajv from "ajv";
 import addFormats from "ajv-formats";
-import pgPromise from "pg-promise";
+import { createDatabase, pgTypes, QueryResultError, textTypes, type TSriDb } from "./js/db";
+import type { TColumn } from "./js/sqlHelpers";
 
 // External dependencies.
 import { compileRoute } from "./js/routeMatcher";
@@ -36,7 +37,6 @@ import {
   typeToMapping,
   setServerTimingHdr,
   sqlColumnNames,
-  getPgp,
   handleRequestDebugLog,
   createDebugLogConfigObject,
   generateSriRequest,
@@ -919,14 +919,13 @@ async function configure(
     const dbR = db;
     const dbW = db;
 
-    const pgp = getPgp();
-
     // before registering routes, call startUp hook
-    await applyHooks("start up", sriConfig.startUp || [], (f) => f(db, pgp));
+    // (with the database and pg-types, to register type parsers)
+    await applyHooks("start up", sriConfig.startUp || [], (f) => f(db, pgTypes));
 
     const currentInformationSchema = await informationSchema(dbR, sriConfig);
 
-    // node-pg only parses arrays of built-in types: an array of a user-defined type (e.g. an enum)
+    // pg-types only parses arrays of built-in types: an array of a user-defined type (e.g. an enum)
     // would be returned as the raw string '{A,B}'. Parse those like text[] (an array of strings).
     const userDefinedArrayTypes = uniq(
       Object.values(currentInformationSchema).flatMap((columns) =>
@@ -940,14 +939,13 @@ async function configure(
         "SELECT DISTINCT t::regtype::oid::integer AS oid FROM unnest($1::text[]) t",
         [userDefinedArrayTypes],
       );
-      const textArrayOid = 1009 as number; // text[] (not in pg-promise's TypeId enum)
-      const textArrayParser = pgp.pg.types.getTypeParser(textArrayOid, "text");
+      const textArrayParser = textTypes.getTypeParser(1009, "text"); // text[]
       // oid 0 (InvalidOid) never has a parser: this gives the default parser of pg-types
-      const defaultParser = pgp.pg.types.getTypeParser(0 as number, "text");
+      const defaultParser = textTypes.getTypeParser(0, "text");
       oids.forEach(({ oid }) => {
         // keep a parser the application registered itself (e.g. in a startUp hook)
-        if (pgp.pg.types.getTypeParser(oid, "text") === defaultParser) {
-          pgp.pg.types.setTypeParser(oid, textArrayParser);
+        if (textTypes.getTypeParser(oid, "text") === defaultParser) {
+          textTypes.setTypeParser(oid, textArrayParser);
         }
       });
     }
@@ -969,9 +967,7 @@ async function configure(
       resolvedSriConfig.resources,
       async (mapping) => {
         if (!mapping.onlyCustom) {
-          const schema =
-            resolvedSriConfig.databaseConnectionParameters?.schema ||
-            resolvedSriConfig.databaseLibraryInitOptions?.schema;
+          const schema = resolvedSriConfig.databaseConnectionParameters?.schema;
           const schemaName = Array.isArray(schema) ? schema[0] : schema?.toString();
           await installVersionIncTriggerOnTable(dbW, tableFromMapping(mapping), schemaName);
         }
@@ -981,41 +977,22 @@ async function configure(
 
     checkSriConfigWithDb(resolvedSriConfig, currentInformationSchema);
 
-    // Prepare pg-promise columnsets for multi insert/update & delete
-    const generatePgColumnSet = (columnNames, type, table) => {
-      const columns = columnNames.map((cname) => {
-        const cConf: pgPromise.IColumnConfig<Record<string, string>> = {
-          name: cname,
-        };
-
-        if (cname.includes(".")) {
-          // popertynames with dot like $$meta.* are problematic with default pg-promise
-          // see https://github.com/vitaly-t/pg-promise/issues/494  ==> workaround with .init() fun
-          cConf.prop = `_${cname.replace(/\./g, "_")}`; // if prop is not unique multiple $$meta.* will get the same value!
-          cConf.init = (c) => c.source[cname];
-        }
-        const cType = resolvedSriConfig.informationSchema[type][cname].type;
-        const cElementType = resolvedSriConfig.informationSchema[type][cname].element_type;
-        const cUserDefinedType = resolvedSriConfig.informationSchema[type][cname].user_defined_type;
-        if (cUserDefinedType) {
-          // e.g. an enum: data_type is 'USER-DEFINED', which is not a valid cast
-          cConf.cast = cUserDefinedType;
-        } else if (cType !== "text") {
-          if (cType === "ARRAY") {
-            cConf.cast = `${cElementType}[]`;
-            // } else if (cType.toLowerCase() === "jsonb") {
-            //   cConf.mod = ':json';
-          } else {
-            cConf.cast = cType;
-          }
-        }
-        if (cname === "key") {
-          cConf.cnd = true;
-        }
-        return new pgp.helpers.Column(cConf);
-      });
-
-      return new pgp.helpers.ColumnSet(columns, { table });
+    // The columns for the multi-row insert/update & delete statements (see sqlHelpers)
+    const columnFor = (type: string, cname: string): TColumn => {
+      const column: TColumn = { name: cname };
+      const cType = resolvedSriConfig.informationSchema[type][cname].type;
+      const cElementType = resolvedSriConfig.informationSchema[type][cname].element_type;
+      const cUserDefinedType = resolvedSriConfig.informationSchema[type][cname].user_defined_type;
+      if (cUserDefinedType) {
+        // e.g. an enum: data_type is 'USER-DEFINED', which is not a valid cast
+        column.cast = cUserDefinedType;
+      } else if (cType !== "text") {
+        column.cast = cType === "ARRAY" ? `${cElementType}[]` : cType;
+      }
+      if (cname === "key") {
+        column.cnd = true;
+      }
+      return column;
     };
 
     resolvedSriConfig.pgColumns = Object.fromEntries(
@@ -1024,37 +1001,35 @@ async function configure(
         .map((resource) => {
           const { type } = resource;
           const table = tableFromMapping(typeToMapping(type));
-          const columns = JSON.parse(`[${sqlColumnNames(typeToMapping(type))}]`).filter(
+          const columns: string[] = JSON.parse(`[${sqlColumnNames(typeToMapping(type))}]`).filter(
             (cname) => !cname.startsWith("$$meta."),
           );
-          const ret: any = {};
-          ret.insert = new pgp.helpers.ColumnSet(
-            columns.map((cname) => {
-              // A value for a column of a user-defined type (e.g. an enum) is only converted
-              // implicitly from an untyped literal, not from an array (pg-promise sends array[...],
-              // which is text[]): cast to the type
-              const userDefinedType =
-                resolvedSriConfig.informationSchema[type][cname]?.user_defined_type;
-              return userDefinedType
-                ? new pgp.helpers.Column({ name: cname, cast: userDefinedType })
-                : cname;
-            }),
-            { table },
-          );
-
           const dummyUpdateRow = transformObjectToRow({}, resource, false);
-          ret.update = generatePgColumnSet(
-            [...new Set(["key", "$$meta.modified", ...Object.keys(dummyUpdateRow)])],
-            type,
+          const updateColumns = [
+            ...new Set(["key", "$$meta.modified", ...Object.keys(dummyUpdateRow)]),
+          ];
+          return [
             table,
-          );
-          ret.delete = generatePgColumnSet(
-            ["key", "$$meta.modified", "$$meta.deleted"],
-            type,
-            table,
-          );
-
-          return [table, ret];
+            {
+              // a value for a column of a user-defined type (e.g. an enum) gets a cast;
+              // the other values get the type of their column (INSERT ... VALUES)
+              insert: {
+                table,
+                columns: columns.map((cname) => {
+                  const userDefinedType =
+                    resolvedSriConfig.informationSchema[type][cname]?.user_defined_type;
+                  return userDefinedType ? { name: cname, cast: userDefinedType } : { name: cname };
+                }),
+              },
+              update: { table, columns: updateColumns.map((cname) => columnFor(type, cname)) },
+              delete: {
+                table,
+                columns: ["key", "$$meta.modified", "$$meta.deleted"].map((cname) =>
+                  columnFor(type, cname),
+                ),
+              },
+            },
+          ];
         }),
     );
 
@@ -1496,12 +1471,7 @@ async function configure(
               acc.push({
                 route: mapping.type + cr.routePostfix,
                 verb: method.toUpperCase() as THttpMethod,
-                func: async (
-                  _phaseSyncer,
-                  tx: pgPromise.IDatabase<unknown>,
-                  sriRequest: TSriRequest,
-                  _mapping1,
-                ) => {
+                func: async (_phaseSyncer, tx: TSriDb, sriRequest: TSriRequest, _mapping1) => {
                   if (sriRequest.isBatchPart) {
                     throw new SriError({
                       status: 400,
@@ -1869,7 +1839,6 @@ async function configure(
 
     /** THIS WILL BE THE RETURN VALUE !!! */
     const sriServerInstance = {
-      pgp,
       db,
       // informationSchema: currentInformationSchema, // maybe later
 
@@ -1902,7 +1871,7 @@ async function configure(
           );
         }
 
-        db && (await db.$pool.end());
+        db && (await db.close());
       },
     };
 
@@ -1964,6 +1933,8 @@ export {
   schemaUtils,
   utils,
   errorToLogObject,
+  createDatabase,
+  QueryResultError,
 };
 
 export * from "./js/typeDefinitions";
@@ -1974,3 +1945,10 @@ export type {
   TSriHttpRequest,
   TSriHttpResponse,
 } from "./js/httpAdapter";
+export type {
+  TSriDb,
+  TSriDatabase,
+  TDatabaseConnectionParameters,
+  TQuery,
+  TQueryResult,
+} from "./js/db";

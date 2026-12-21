@@ -17,16 +17,13 @@ import { groupBy, uniq } from "./objectUtils";
 import { prepareSQL } from "./queryObject";
 import * as common from "./common";
 import { TInformationSchema, TSriConfig } from "./typeDefinitions";
-import { IDatabase } from "pg-promise";
+import type { TSriDb } from "./db";
 
 /**
  * Assumes that sriConfig.databaseConnectionParameters.schema is set to a single string !!!
  *
  */
-async function informationSchema(
-  db: IDatabase<unknown>,
-  sriConfig: TSriConfig,
-): Promise<TInformationSchema> {
+async function informationSchema(db: TSriDb, sriConfig: TSriConfig): Promise<TInformationSchema> {
   const tableNames = uniq(sriConfig.resources.map((mapping) => common.tableFromMapping(mapping)));
   const query = prepareSQL("information-schema");
   const { schema } = sriConfig.databaseConnectionParameters;
@@ -36,8 +33,6 @@ async function informationSchema(
     schemaParam = schema[0];
     // prefer-destructuring would make this kind of ugly
     // ([schemaParam] = schema);
-  } else if (typeof schema === "function") {
-    schemaParam = (await schema(db))?.toString() || schemaParam;
   } else if (schema) {
     schemaParam = schema;
   }

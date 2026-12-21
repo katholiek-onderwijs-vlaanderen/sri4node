@@ -1,4 +1,4 @@
-import { IDatabase } from "pg-promise";
+import type { TSriDb } from "./db";
 import * as common from "./common";
 import { TPreparedSql, TResourceDefinition } from "./typeDefinitions";
 import { ParsedUrlQuery } from "querystring";
@@ -49,7 +49,7 @@ function fromTypesFilter(
   value: string,
   select: TPreparedSql,
   _key: string,
-  _database: IDatabase<unknown>,
+  _database: TSriDb,
   _doCount: boolean,
   mapping: TResourceDefinition,
   _urlParameters: ParsedUrlQuery,
@@ -86,7 +86,7 @@ function toTypesFilter(
   value: string,
   select: TPreparedSql,
   _key: string,
-  _database: IDatabase<unknown>,
+  _database: TSriDb,
   _doCount: boolean,
   mapping: TResourceDefinition,
   _urlParameters: ParsedUrlQuery,
@@ -122,7 +122,7 @@ function fromsFilter(
   value: string,
   select: TPreparedSql,
   _key: string,
-  _database: IDatabase<unknown>,
+  _database: TSriDb,
   _doCount: boolean,
   mapping: TResourceDefinition,
   _urlParameters: ParsedUrlQuery,
@@ -140,7 +140,7 @@ function tosFilter(
   value: string,
   select: TPreparedSql,
   _key: string,
-  _database: IDatabase<unknown>,
+  _database: TSriDb,
   _doCount: boolean,
   mapping: TResourceDefinition,
   _urlParameters: ParsedUrlQuery,

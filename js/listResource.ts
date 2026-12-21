@@ -15,7 +15,7 @@ import { prepareSQL } from "./queryObject";
 import { applyHooks } from "./hooks";
 import { executeExpansion } from "./expand";
 import * as queryUtils from "./queryUtils";
-import { IDatabase } from "pg-promise";
+import type { TSriDb } from "./db";
 import { ParsedUrlQuery } from "querystring";
 
 // Constants
@@ -27,7 +27,7 @@ async function applyRequestParameters(
   mapping: TResourceDefinition,
   query: TPreparedSql,
   urlparameters: ParsedUrlQuery,
-  tx: IDatabase<unknown>,
+  tx: TSriDb,
   doCount: boolean,
 ) {
   const standardParameters = [
@@ -96,7 +96,7 @@ async function getSQLFromListResource(
   mapping: TResourceDefinition,
   parameters: ParsedUrlQuery,
   doCount: boolean,
-  tx: IDatabase<unknown>,
+  tx: TSriDb,
   query: TPreparedSql,
 ) {
   const table = tableFromMapping(mapping);

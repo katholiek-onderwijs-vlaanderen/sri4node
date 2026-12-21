@@ -2,8 +2,7 @@
 import { tableFromMapping } from "./common";
 import { SriError, TPreparedSql, TResourceDefinition } from "./typeDefinitions";
 import { defaultFilter } from "./defaultFilter";
-import { IDatabase } from "pg-promise";
-import { IClient } from "pg-promise/typescript/pg-subset";
+import type { TSriDb } from "./db";
 import { ParsedUrlQuery } from "querystring";
 
 /**
@@ -17,7 +16,7 @@ function filterHrefs(
   href: string,
   query: TPreparedSql,
   _parameter: string,
-  _tx: IDatabase<unknown, IClient>,
+  _tx: TSriDb,
   _doCount: boolean,
   mapping: TResourceDefinition,
   _urlParameters: ParsedUrlQuery,
@@ -85,7 +84,7 @@ function modifiedSince(
   value: string,
   query: TPreparedSql,
   _parameter: string,
-  _tx: IDatabase<unknown, IClient>,
+  _tx: TSriDb,
   _doCount: boolean,
   mapping: TResourceDefinition,
   _urlParameters: ParsedUrlQuery,

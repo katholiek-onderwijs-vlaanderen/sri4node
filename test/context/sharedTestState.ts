@@ -62,4 +62,4 @@ export function waitForHandlerFinished(testId: string, ms: number): Promise<void
  */
 export const customEnumArrayParser = (value: string): string[] =>
   // eslint-disable-next-line @typescript-eslint/no-var-requires
-  require("pg").types.getTypeParser(1009 as number, "text")(value);
+  require("pg-types").getTypeParser(1009, "text")(value);

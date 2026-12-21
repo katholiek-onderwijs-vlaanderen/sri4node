@@ -14,15 +14,12 @@ function prepareSQL(name?: string): TPreparedSql {
     name,
     text: "",
     params: [] as Array<string | number | boolean>,
-    param(x, noQuotes = false) {
+    param(x) {
       // Convenience function for adding a parameter to the text, it
       // automatically adds $x to the SQL text, and adds the supplied value
       // to the 'value'-array.
       this.params.push(x);
       this.text += parameterPattern;
-      if (noQuotes) {
-        this.text += ":value";
-      }
 
       return this;
     },
