@@ -6,7 +6,7 @@ name: Tests on Bun and multiple Postgres versions
 on:
   workflow_dispatch: {}
   push:
-    branches: ["main", "master", "experiment/bun-hono"]
+    branches: ["main", "master", "experiment/bun-hono", "experiment/openapi"]
   pull_request:
     branches: ["main", "master"]
 
