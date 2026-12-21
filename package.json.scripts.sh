@@ -47,8 +47,9 @@ prebuild() {
 # build -> bundles the project with Bun (ESM, for the Bun runtime, dependencies stay external)
 #          and generates the type definitions with tsc
 build() {
+  # --outdir + --entry-naming: with --outfile, bun build 1.4 writes the bundle to the project root
   bun build ./index.ts --target=bun --format=esm --packages=external --sourcemap=linked \
-    --outfile=./dist/sri4node.js &&
+    --outdir=./dist --entry-naming=sri4node.js &&
     bun ./node_modules/.bin/tsc --emitDeclarationOnly --declaration
 }
 
