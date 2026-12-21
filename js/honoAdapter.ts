@@ -1,20 +1,18 @@
 /**
  * The Hono implementation of TSriHttpAdapter (cfr. httpAdapter.ts).
  *
- * Hono works with the Fetch API (Request, Response and web streams), so it runs on Bun.serve,
- * Deno and Node.js (via @hono/node-server). This adapter only uses that API, plus Node's stream
- * and zlib modules (also available on Bun), and never imports hono itself: sri4node does not
- * depend on (a version of) hono.
+ * Hono works with the Fetch API (Request, Response and web streams); sri4node serves it with
+ * Bun.serve. This adapter only uses that API, plus the stream and zlib modules that Bun
+ * provides, and never imports hono itself: sri4node does not depend on (a version of) hono.
  *
  * Limits of the Fetch API:
  *  - addTrailers does nothing: a Fetch Response has no trailers, so in streaming mode the
  *    Server-Timing information is only logged, not sent to the client.
- *  - closeConnection can only close the socket itself on @hono/node-server (which gives access
- *    to the Node.js request and response). Elsewhere (Bun.serve, ...) it can only send a
- *    'Connection: close' header, so a streaming response to a request whose body has not been
- *    read completely when the response starts always gets that header.
+ *  - closeConnection cannot close the socket itself, it can only send a 'Connection: close'
+ *    header. So a streaming response to a request whose body has not been read completely
+ *    when the response starts always gets that header.
  */
-import type { IncomingHttpHeaders, IncomingMessage, ServerResponse } from "http";
+import type { IncomingHttpHeaders } from "http";
 import { PassThrough, Readable, Writable } from "stream";
 import zlib from "zlib";
 import type {
@@ -32,8 +30,6 @@ type THonoContextLike = {
     /** the route parameters (only filled in inside a route handler) */
     param(): Record<string, string>;
   };
-  /** the bindings of the server: { incoming, outgoing } on @hono/node-server */
-  env: unknown;
 };
 
 /** The part of a Hono app that this adapter uses. */
@@ -43,8 +39,6 @@ type THonoAppLike = {
   ): unknown;
   on(method: string, path: string, handler: (c: THonoContextLike) => Promise<Response>): unknown;
 };
-
-type TNodeBindings = { incoming?: IncomingMessage; outgoing?: ServerResponse };
 
 const hasBody = (headers: IncomingHttpHeaders) =>
   headers["transfer-encoding"] !== undefined ||
@@ -118,7 +112,6 @@ type TRequestState = {
 const createRequestState = (c: THonoContextLike, compress: () => boolean): TRequestState => {
   const raw = c.req.raw;
   const url = new URL(raw.url);
-  const bindings = (c.env ?? {}) as TNodeBindings;
 
   const headers: IncomingHttpHeaders = {};
   raw.headers.forEach((value, name) => {
@@ -201,8 +194,8 @@ const createRequestState = (c: THonoContextLike, compress: () => boolean): TRequ
       resolveResponse(new Response(null, { status, headers: respHeaders }));
       return;
     }
-    if (!bindings.outgoing && hasBody(headers) && !bodyComplete) {
-      // Without access to the socket (Bun.serve, ...), closeConnection can only work through
+    if (hasBody(headers) && !bodyComplete) {
+      // Without access to the socket, closeConnection can only work through
       // this header, which must be sent now: if the request body ends up not read completely,
       // the connection must not be reused. The cost is a new connection after a streaming upload.
       respHeaders.set("Connection", "close");
@@ -339,29 +332,14 @@ const createRequestState = (c: THonoContextLike, compress: () => boolean): TRequ
       }
     },
     closeConnection: () => {
-      const { incoming, outgoing } = bindings;
-      if (incoming ? incoming.complete : bodyComplete) {
+      if (bodyComplete) {
         return; // body fully read: the connection can be reused
       }
       if (!started) {
         // the server closes the connection after the response
         respHeaders.set("Connection", "close");
       }
-      if (!incoming || !outgoing) {
-        // no access to the socket: a streaming response already got 'Connection: close'
-        return;
-      }
-      // @hono/node-server: the headers may already be sent, close the socket explicitly
-      const closeSocket = () => {
-        if (!incoming.complete && incoming.socket && !incoming.socket.destroyed) {
-          incoming.socket.end(); // flushes the response, then closes
-        }
-      };
-      if (outgoing.writableFinished) {
-        closeSocket();
-      } else {
-        outgoing.once("finish", closeSocket);
-      }
+      // else: no access to the socket, a streaming response already got 'Connection: close'
     },
     onClose: (listener) => {
       closeListeners.push(listener);
@@ -398,14 +376,9 @@ const createRequestState = (c: THonoContextLike, compress: () => boolean): TRequ
     get bodyStream() {
       return getBodyStream();
     },
-    // @hono/node-server: the Node.js request knows it first (the web stream may lag behind)
-    isComplete: () => (bindings.incoming ? bindings.incoming.complete : bodyComplete),
+    isComplete: () => bodyComplete,
     onClose: (listener) => {
       raw.signal?.addEventListener("abort", listener);
-      if (bindings.incoming) {
-        // the abort signal of @hono/node-server is not always fired on a client disconnect
-        bindings.incoming.once("close", listener);
-      }
     },
     get bodyParsingMs() {
       return state.bodyParsingMs;

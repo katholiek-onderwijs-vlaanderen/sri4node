@@ -1,7 +1,8 @@
 const assert = require("assert");
 const fs = require("fs");
 
-const { Client } = require("undici");
+// by file: a bare "undici" gives Bun's built-in stub (cfr. test/httpClient.ts)
+const { Client } = require("undici/index.js");
 const client = new Client(`http://localhost:4000`);
 
 const utils = require("../test/utils")(null);

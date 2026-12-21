@@ -14,8 +14,8 @@ type TRequestContext = {
  * async_hooks to track every promise and was a lot slower (sri4node creates a lot of promises).
  *
  * The storage is kept on globalThis so all module instances share it, even if this module is loaded
- * multiple times (the CommonJS and the ESM bundle each contain their own copy of this module, so
- * otherwise a plugin using the other bundle would not see the context of the request).
+ * multiple times (the bundle and the TypeScript sources each contain their own copy of this module,
+ * so otherwise a plugin that loads the other one would not see the context of the request).
  */
 const STORAGE_KEY = Symbol.for("sri4node.requestContextStorage");
 

@@ -8,12 +8,8 @@ import * as context from "./context";
 
 import httpClientMod from "./httpClient";
 
-// option 1: use the typescript files to test against
+// the typescript files to test against (the bundle in dist/ is imported in before())
 import * as sri4nodeTS from "../index"; // index is needed, otherwise it will use what is indicated in package.json/main !!!
-// option 2: use the CommonJS Module compiled bundle to test against
-import * as sri4nodeCJS from "../dist/sri4node.cjs.js";
-// option 3: use the EcmaScript Module compiled bundle to test against
-// import * as sri4nodeESM from '../dist/sri4node.esm.mjs';
 
 const dummyLogger = new Console({
   stdout: devNull(),
@@ -68,7 +64,7 @@ function runTestIfNeeded(testFileName: string, args?: any[]) {
  * This is needed in case sri4node is loaded asynchronously!
  */
 const sri4nodeHolder: { sri4node: typeof sri4nodeTS } = {
-  sri4node: sri4nodeCJS, // the default, but can be replaced in the before() method!
+  sri4node: sri4nodeTS, // replaced in the before() method!
 };
 
 /**
@@ -79,17 +75,17 @@ const sri4nodeHolder: { sri4node: typeof sri4nodeTS } = {
  * in order to make sure the bundling went well for all versions!
  */
 before(async () => {
-  // process.env.SRI4NODE_TEST_MODULE_TYPE = 'ESM';
-
-  const sri4nodeModuleMap = {
-    TS: sri4nodeTS,
-    CJS: sri4nodeCJS,
-    // ESM: sri4nodeESM,
-    ESM: await import("../dist/sri4node.esm.mjs"),
-  };
-
-  const moduleType = process.env.SRI4NODE_TEST_MODULE_TYPE || "CJS";
-  sri4nodeHolder.sri4node = sri4nodeModuleMap[moduleType];
+  // TS: the typescript sources, BUNDLE: the bundle built by 'bun run build' (the default)
+  const moduleType = process.env.SRI4NODE_TEST_MODULE_TYPE || "BUNDLE";
+  if (moduleType === "TS") {
+    sri4nodeHolder.sri4node = sri4nodeTS;
+  } else if (moduleType === "BUNDLE") {
+    // a variable, so that tsc does not try to resolve the (possibly not yet built) bundle
+    const bundlePath = "../dist/sri4node.js";
+    sri4nodeHolder.sri4node = await import(bundlePath);
+  } else {
+    throw new Error(`unknown SRI4NODE_TEST_MODULE_TYPE '${moduleType}' (use TS or BUNDLE)`);
+  }
   console.log(`>>>>>>>> sri4node '${moduleType}' module has been loaded successfully <<<<<<<<`);
 });
 

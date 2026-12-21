@@ -1,8 +1,8 @@
 import { assert } from "chai";
 
 /**
- * Load a fresh instance of the requestContext module, like the CommonJS and the ESM bundle
- * each contain their own copy of it.
+ * Load a fresh instance of the requestContext module, like the bundle and the TypeScript
+ * sources each contain their own copy of it.
  */
 function loadRequestContextModule() {
   const modulePath = require.resolve("../../js/requestContext");

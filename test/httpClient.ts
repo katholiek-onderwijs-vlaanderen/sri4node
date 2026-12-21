@@ -1,6 +1,5 @@
 // Import the undici package by file instead of by its bare name: Bun replaces a bare
 // "undici" import with its own built-in stub, whose Client.request() does nothing.
-// The path is the same package on Node, so the tests use the real undici on both runtimes.
 import * as undici from "undici/index.js";
 import { THttpMethod } from "../js/typeDefinitions";
 import utils from "./utils";

@@ -1,8 +1,8 @@
 services:
   sri4nodepostgresdbfortests:
     image: postgres:${SRI4NODE_TESTS_POSTGRES_VERSION:-15-alpine}
-    # put buth node version and postgres version in the container name to avoid conflicts
-    container_name: sri4node${SRI4NODE_TESTS_NODE_VERSION:-26}pg${SRI4NODE_TESTS_POSTGRES_VERSION:-15-alpine}_testdb
+    # put both bun version and postgres version in the container name to avoid conflicts
+    container_name: sri4node_bun${SRI4NODE_TESTS_BUN_VERSION:-1}pg${SRI4NODE_TESTS_POSTGRES_VERSION:-15-alpine}_testdb
     # expose:
     #   - 5432
     ports:
@@ -19,22 +19,22 @@ services:
       retries: 10
       start_period: 3s
 
-  # generic version that uses env variable SRI4NODE_TESTS_NODE_VERSION
+  # generic version that uses env variable SRI4NODE_TESTS_BUN_VERSION
   sri4nodetests:
     depends_on:
       sri4nodepostgresdbfortests:
         condition: service_healthy
-    image: node:${SRI4NODE_TESTS_NODE_VERSION:-26}
-    # Put only node version (not postgres version) in the container name
-    # to reuse the npm cache when testing with different postgres versions
-    # This choice makes it impossible to run tests with the same node version
-    # but different postgres versions at the same time, but tests for different node verions
+    image: oven/bun:${SRI4NODE_TESTS_BUN_VERSION:-1}
+    # Put only the bun version (not the postgres version) in the container name
+    # to reuse the install cache when testing with different postgres versions
+    # This choice makes it impossible to run tests with the same bun version
+    # but different postgres versions at the same time, but tests for different bun versions
     # could still run in parallel
-    container_name: sri4node${SRI4NODE_TESTS_NODE_VERSION:-26}tests
+    container_name: sri4node_bun${SRI4NODE_TESTS_BUN_VERSION:-1}tests
     user: "root"
-    working_dir: /home/node/sri4node
+    working_dir: /home/bun/sri4node
     volumes:
-      - ../:/home/node/source_app
+      - ../:/home/bun/source_app
     tty: true
     # by using the host network for the container that runs the tests,
     # we can always use the same db connection details both locally and from inside docker
@@ -42,31 +42,18 @@ services:
     command: > # > denotes a long string separated over multiple lines, escape $ with $$ !!!
       bash -c '
         echo "Current user: $$(whoami)" && pwd &&
-        INSTALLED_BEFORE=$(ls ./node_modules | wc -l) &&
         cp -r ../source_app/. . &&
-        chown -R node:node . &&
-        su node -c '\''
-          npmi() {
-            [ "$${SRI4NODE_TESTS_SKIP_NPM_INSTALL}" = "true" ] || {
-              rm -rf node_modules docs dist* package-lock.json &&
-                echo "==== start npm install (using node $$( node --version ) and npm $$( npm --version ))" &&
-                (
-                  # export NODE_OPTIONS="--max-old-space-size=4096 --dns-result-order=ipv4first"
-                  npm config set registry http://registry.yarnpkg.com
-                  npm config set loglevel notice
-                  npm config set node-options="--max-old-space-size=2048 --dns-result-order=ipv4first"
-                  npm config set fetch-retries 10
-                  npm config set fetch-retry-factor 2
-                  npm config set fetch-retry-mintimeout 100
-                  npm config set fetch-retry-maxtimeout 10000
-                  npm config set fetch-timeout 5000
-                  # npmp --force --unsafe-perm --strict-ssl=false ???
-                  npm install --foreground-scripts=true --no-progress
-                )
+        chown -R bun:bun . &&
+        su bun -c '\''
+          buni() {
+            [ "$${SRI4NODE_TESTS_SKIP_INSTALL}" = "true" ] || {
+              rm -rf node_modules dist* &&
+                echo "==== start bun install (using bun $$( bun --version ))" &&
+                bun install --frozen-lockfile
             }
           }
           echo "Current user: $$(whoami)" &&
-            ( npmi || npmi || npmi || npmi ) &&
-            npm run test:inside_docker $${SRI4NODE_TESTS_TEST_COMMAND_ARGS}
+            ( buni || buni || buni ) &&
+            bun run test:inside_docker $${SRI4NODE_TESTS_TEST_COMMAND_ARGS}
         '\''
       '

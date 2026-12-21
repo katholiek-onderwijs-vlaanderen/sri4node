@@ -7,43 +7,41 @@ The specification can [be found here][sri-specs].
 
 The implementation supports storage on a postgres database.
 
-[![Matrix tests on multiple Node.js and Postgres versions](https://github.com/katholiek-onderwijs-vlaanderen/sri4node/actions/workflows/matrix_tests_different_node_and_postgres_versions.yml/badge.svg)](https://github.com/katholiek-onderwijs-vlaanderen/sri4node/actions/workflows/matrix_tests_different_node_and_postgres_versions.yml)
+[![Tests on Bun and multiple Postgres versions](https://github.com/katholiek-onderwijs-vlaanderen/sri4node/actions/workflows/bun_tests.yml/badge.svg)](https://github.com/katholiek-onderwijs-vlaanderen/sri4node/actions/workflows/bun_tests.yml)
 
 # Installing
 
-Installation is simple using npm :
+sri4node runs on [Bun](https://bun.sh) (>= 1.2) with the HTTP framework [Hono](https://hono.dev). Node.js and express are not supported anymore.
 
     $ cd [your_project]
-    $ npm install katholiek-onderwijs-vlaanderen/sri4node
+    $ bun add katholiek-onderwijs-vlaanderen/sri4node hono
 
-You will also want to install the HTTP framework [Hono](https://hono.dev). Express is not supported anymore.
+Hono is _technically_ not a dependency (as in package dependencies) of sri4node. You create the app yourself and pass it to sri4node via the Hono adapter (`sri4node.honoAdapter(app)`, see [configure](#configure)). This allows you to keep full control over the order of registering middleware.
 
-    $ npm install hono @hono/node-server   # @hono/node-server only when running on Node.js
+The core of sri4node does not depend on Hono itself: it only talks to the adapter (`TSriHttpAdapter`), with a framework-neutral request and response (`TSriHttpRequest`, `TSriHttpResponse`).
 
-Hono is _technically_ not a dependency (as in npm dependencies) of sri4node. You create the app yourself and pass it to sri4node via the Hono adapter (`sri4node.honoAdapter(app)`, see [configure](#configure)). This allows you to keep full control over the order of registering middleware.
-
-The core of sri4node does not depend on a framework: it only talks to the adapter (`TSriHttpAdapter`), with a framework-neutral request and response (`TSriHttpRequest`, `TSriHttpResponse`).
+The package contains one bundle, `dist/sri4node.js`: an ES module built for the Bun runtime (there is no CommonJS bundle anymore, Bun can still `require()` it).
 
 ### Hono
 
-Hono works with the Fetch API (Request, Response and web streams), so the same app runs on Bun (`Bun.serve`) and on Node.js (`@hono/node-server`). The Hono adapter does not import hono itself, and Hono 5 needs Node.js >= 22.12. Create the app with `new Hono({ strict: false })`, so `/persons/` is handled like `/persons`.
+Hono works with the Fetch API (Request, Response and web streams), and sri4node serves it with `Bun.serve`. The Hono adapter does not import hono itself. Create the app with `new Hono({ strict: false })`, so `/persons/` is handled like `/persons`.
 
 What the Fetch API cannot do, and so differs from sri4node on express (before this version):
 
 - **No trailers.** In streaming mode (streaming batch, streaming custom routes) the `Server-Timing` information can only be sent as a trailer: with Hono it is logged (log channel `server-timing`) but not sent to the client, and no `Trailer` header is announced.
-- **Closing a half-read connection.** When a streaming upload is not read completely, the connection must not be reused. On Node.js the adapter closes the socket itself. On Bun it can only use a `Connection: close` header, so every streaming response to a request whose body is not complete yet when the response starts gets that header (a new connection after such an upload).
+- **Closing a half-read connection.** When a streaming upload is not read completely, the connection must not be reused. The adapter has no access to the socket, so it can only use a `Connection: close` header: every streaming response to a request whose body is not complete yet when the response starts gets that header (a new connection after such an upload).
 - **Compression** is done by the adapter itself (gzip, for JSON and text, complete bodies from 1KB), because the keep-alive mechanism of streaming responses must be able to flush the compressor.
 - **JSON body parsing** is done by the adapter itself as well, with the rules that `express.json({ strict: false })` used before: any JSON value, only for `Content-Type: application/json`, with `bodyParserLimit` as size limit (413 above it, 400 for invalid JSON).
 
-## Bun (experimental)
+## Development
 
-sri4node also runs on [Bun](https://bun.sh) instead of Node.js. Every script in package.json works with both package managers, so for development you can use `bun install`, `bun run build:esbuild` and `bun run test` instead of their npm equivalents. With Bun the tests run on the Bun runtime, and Bun runs the TypeScript sources itself (no ts-node or tsx). The tests use Hono (on `Bun.serve` with Bun, on `@hono/node-server` with Node.js).
+Use `bun install`, `bun run build` and `bun run test` (all scripts are in `package.json.scripts.sh`). Bun runs the TypeScript sources itself, also in the tests (mocha on Bun, no ts-node or tsx). `bun run build` bundles with `bun build` and generates the type definitions with tsc. The tests run against the bundle by default; `SRI4NODE_TEST_MODULE_TYPE=TS bun run test` runs them against the TypeScript sources.
 
-Differences with Node.js that matter for sri4node and its tests:
+Things about Bun that matter for sri4node and its tests:
 
-- An empty `res.write("")` does not send the response headers on Bun. sri4node calls `res.flushHeaders()` before it starts a streaming response, so the client gets the headers right away on both runtimes.
+- An empty `res.write("")` does not send the response headers on Bun. sri4node calls `res.flushHeaders()` before it starts a streaming response, so the client gets the headers right away.
 - A bare `import "undici"` gives Bun's built-in stub instead of the undici package, so the test http client imports `undici/index.js`.
-- `console.log` does not go through `process.stdout.write` on Bun. The logging tests capture stdout, so `test/bunConsoleShim.ts` routes the console through the process streams when the tests run on Bun.
+- `console.log` does not go through `process.stdout.write` on Bun. The logging tests capture stdout, so `test/bunConsoleShim.ts` routes the console through the process streams.
 - Bun does not allow `import` and `module.exports` in the same file, so the test files use `export default`.
 
 # Logging
@@ -243,16 +241,11 @@ a reference to pgp (an initialised version of the pgPromise library, see http://
 
 The first argument used to be the express app itself, later an express or Hono adapter. Express is not supported anymore: passing an app without the adapter fails with an error.
 
-Now we can start the server to start serving up our SRI REST interface. On Bun:
+Now we can start the server to start serving up our SRI REST interface:
 
     Bun.serve({ port: process.env.PORT || 5000, fetch: app.fetch, idleTimeout: 0 });
 
 `idleTimeout: 0`, because Bun closes a connection after 10 seconds without data by default, which is shorter than the keep-alive interval of streaming responses (`streamingKeepAliveTimeoutMillis`, 20 seconds by default).
-
-On Node.js:
-
-    const { serve } = require('@hono/node-server');
-    serve({ fetch: app.fetch, port: process.env.PORT || 5000 });
 
 # Changes in sri4node 2.0
 
@@ -497,7 +490,7 @@ sri4node.configure( sri4node.honoAdapter(app),
     ...
 ```
 
-On top of that: if a plugin needs another plugin to work, it should be smart enough to automatically add that other plugin also to the list of plugins, so no more 'plugin A doesn't work because it needs plugin B' (cfr. AccessControl needing OAuth, including AccessControl should suffice). Alternatively, the plugin should define a peer dependency, making sure that npm install will inform you if another plugin that it depends on is not installed or an incompatible version.
+On top of that: if a plugin needs another plugin to work, it should be smart enough to automatically add that other plugin also to the list of plugins, so no more 'plugin A doesn't work because it needs plugin B' (cfr. AccessControl needing OAuth, including AccessControl should suffice). Alternatively, the plugin should define a peer dependency, making sure that the package manager will inform you if another plugin that it depends on is not installed or an incompatible version.
 
 The plugins work plug and play. An 'install' function will be called by sri4node during initialization with 2 parameters (sriConfig object and a writable database transaction) and the plugin will manipulate this sriConfig object to insert its hooks and other additions to the config.
 

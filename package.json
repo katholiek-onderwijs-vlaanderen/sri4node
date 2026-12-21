@@ -1,16 +1,19 @@
 {
   "name": "sri4node",
-  "description": "An implementation of SRI (Standard ROA Interface) on Node.js.",
-  "main": "dist/sri4node.cjs.js",
-  "module": "dist/sri4node.esm.mjs",
+  "description": "An implementation of SRI (Standard ROA Interface) on Bun and Hono.",
+  "main": "dist/sri4node.js",
   "types": "dist/index.d.ts",
   "files": [
     "/dist"
   ],
+  "engines": {
+    "bun": ">=1.2"
+  },
   "exports": {
     ".": {
-      "require": "./dist/sri4node.cjs.js",
-      "import": "./dist/sri4node.esm.mjs"
+      "types": "./dist/index.d.ts",
+      "bun": "./dist/sri4node.js",
+      "import": "./dist/sri4node.js"
     }
   },
   "scripts": {
@@ -18,7 +21,6 @@
     "prepare": ". \"$(dirname \"$npm_package_json\")/package.json.scripts.sh\" && $( echo ${npm_lifecycle_event} | tr ':' '_' )",
     "prebuild": ". \"$(dirname \"$npm_package_json\")/package.json.scripts.sh\" && $( echo ${npm_lifecycle_event} | tr ':' '_' )",
     "build": ". \"$(dirname \"$npm_package_json\")/package.json.scripts.sh\" && $( echo ${npm_lifecycle_event} | tr ':' '_' )",
-    "build:esbuild": ". \"$(dirname \"$npm_package_json\")/package.json.scripts.sh\" && $( echo ${npm_lifecycle_event} | tr ':' '_' )",
     "clean": ". \"$(dirname \"$npm_package_json\")/package.json.scripts.sh\" && $( echo ${npm_lifecycle_event} | tr ':' '_' )",
     "pretest:old": ". \"$(dirname \"$npm_package_json\")/package.json.scripts.sh\" && $( echo ${npm_lifecycle_event} | tr ':' '_' )",
     "pretest": ". \"$(dirname \"$npm_package_json\")/package.json.scripts.sh\" && $( echo ${npm_lifecycle_event} | tr ':' '_' )",
@@ -48,7 +50,6 @@
     "pg-promise": "^11.15.0"
   },
   "devDependencies": {
-    "@hono/node-server": "^2.1.13",
     "@types/chai": "^4.3.0",
     "@types/mocha": "^9.0.0",
     "@types/node": "^26.6.6",
@@ -59,8 +60,6 @@
     "await-sleep": "0.0.1",
     "chai": "^4.3.4",
     "dev-null": "^0.1.1",
-    "esbuild": "^0.28.1",
-    "esbuild-node-externals": "^1.7.0",
     "eslint": "^8.8.0",
     "eslint-plugin-import": "^2.25.4",
     "expect.js": "^0.3.1",
@@ -72,9 +71,7 @@
     "sinon": "^14.0.0",
     "stream-equal": "2.0.0",
     "test-console": "^1.1.0",
-    "ts-node": "^10.4.0",
     "ts-sinon": "^2.0.2",
-    "tsx": "^4.22.4",
     "typescript": "^5.9.3",
     "undici": "^8.5.0"
   },
@@ -90,8 +87,8 @@
     "SRI",
     "REST",
     "postgres",
-    "node",
-    "node.js"
+    "bun",
+    "hono"
   ],
   "author": "Dimitry D'hondt <dimitry.dhondt@yahoo.com> (https://github.com/katholiek-onderwijs-vlaanderen/sri4node)",
   "license": "LGPL-3.0",
@@ -101,6 +98,6 @@
   "homepage": "https://github.com/katholiek-onderwijs-vlaanderen/sri4node",
   "version": "2.3.51",
   "lint-staged": {
-    "*": "npx prettier --ignore-unknown --write"
+    "*": "bunx prettier --ignore-unknown --write"
   }
 }

@@ -4,13 +4,5 @@
     "module": "CommonJS",
     "moduleResolution": "node"
   },
-  "ts-node": {
-    "esm": false,
-    "transpileOnly": true,
-    "compilerOptions": {
-      "module": "CommonJS",
-      "moduleResolution": "node"
-    }
-  },
   "include": ["test/**/*.ts", "js/**/*.ts", "index.ts", "sri4node.ts"]
 }
