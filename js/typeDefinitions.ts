@@ -539,7 +539,20 @@ export function isStreamingCustomRouteDefinition(cr: TCustomRoute): cr is TStrea
   return "streamingHandler" in cr;
 }
 
-export type TResourceDefinition = {
+/**
+ * A resource as hooks get it (incoming from the client, or stored in the database):
+ * the properties of the resource, and its $$meta.
+ */
+export type TResourceDocument<TResource = Record<string, any>> = TResource & {
+  $$meta?: Record<string, any>;
+};
+
+/**
+ * The definition of a resource.
+ * TResource is the shape of the resource in the hooks (see defineResource, which infers it from
+ * the schema); by default any object.
+ */
+export type TResourceDefinition<TResource = Record<string, any>> = {
   type: TUriPath;
   metaType: TResourceMetaType;
   methods?: THttpMethod[];
@@ -641,8 +654,8 @@ export type TResourceDefinition = {
       sriRequest: TSriRequest,
       data: Array<{
         permalink: string;
-        incoming: Record<string, any>;
-        stored: Record<string, any>;
+        incoming: TResourceDocument<TResource>;
+        stored: TResourceDocument<TResource>;
       }>,
       internalUtils: TSriInternalUtils,
     ) => void
@@ -653,7 +666,7 @@ export type TResourceDefinition = {
       sriRequest: TSriRequest,
       data: Array<{
         permalink: string;
-        incoming: Record<string, any>;
+        incoming: TResourceDocument<TResource>;
         stored: null;
       }>,
       internalUtils: TSriInternalUtils,
@@ -669,7 +682,7 @@ export type TResourceDefinition = {
       data: Array<{
         permalink: string;
         incoming: null;
-        stored: Record<string, any>;
+        stored: TResourceDocument<TResource>;
       }>,
       internalUtils: TSriInternalUtils,
     ) => void
@@ -681,7 +694,7 @@ export type TResourceDefinition = {
       data: Array<{
         permalink: string;
         incoming: null;
-        stored: Record<string, any>;
+        stored: TResourceDocument<TResource>;
       }>,
       internalUtils: TSriInternalUtils,
     ) => void
@@ -692,8 +705,8 @@ export type TResourceDefinition = {
       sriRequest: TSriRequest,
       data: Array<{
         permalink: string;
-        incoming: Record<string, any>;
-        stored: Record<string, any>;
+        incoming: TResourceDocument<TResource>;
+        stored: TResourceDocument<TResource>;
       }>,
       internalUtils: TSriInternalUtils,
     ) => void
@@ -704,8 +717,8 @@ export type TResourceDefinition = {
       sriRequest: TSriRequest,
       data: Array<{
         permalink: string;
-        incoming: Record<string, any>;
-        stored: Record<string, any>;
+        incoming: TResourceDocument<TResource>;
+        stored: TResourceDocument<TResource>;
       }>,
       internalUtils: TSriInternalUtils,
     ) => void
@@ -717,7 +730,7 @@ export type TResourceDefinition = {
       data: Array<{
         permalink: string;
         incoming: null;
-        stored: Record<string, any>;
+        stored: TResourceDocument<TResource>;
       }>,
       internalUtils: TSriInternalUtils,
     ) => void

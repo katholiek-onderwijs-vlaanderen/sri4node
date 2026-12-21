@@ -261,6 +261,43 @@ Things that are different from pg-promise:
 
 `sri4node.createDatabase(databaseConnectionParameters)` creates a separate pool (close it with `close()`).
 
+<a id="zod"></a>
+
+### A resource schema with Zod (or another schema library)
+
+Instead of a JSON schema, the schema of a resource can be a schema of a schema library that implements [Standard JSON Schema](https://standardschema.dev), for example [Zod](https://zod.dev) 4 (>= 4.2), Valibot or ArkType. sri4node does not depend on such a library.
+Define the resource with `sri4node.defineResource`: the hooks get the type of the schema.
+
+```typescript
+import { z } from "zod";
+
+const personSchema = z
+  .object({
+    key: z.guid(),
+    firstname: z.string().min(1).describe("The first name."),
+    community: z.object({ href: z.string().regex(/^\/communities\/.+$/) }).optional(),
+  })
+  .meta({ title: "A person" });
+
+const persons = sri4node.defineResource({
+  type: "/persons",
+  metaType: "PERSON",
+  map: { key: {}, firstname: {}, community: { references: "/communities" } },
+  schema: personSchema,
+  beforeInsert: [
+    async (tx, sriRequest, elements) => {
+      elements.forEach(({ incoming }) => {
+        incoming.firstname; // string
+      });
+    },
+  ],
+});
+```
+
+The schema is converted to a JSON schema once, when the resource is defined (the input schema, draft-07). sri4node keeps validating with ajv, so the validation errors are the same as with a JSON schema, and the `/schema` route and the OpenAPI document show the converted schema.
+Refinements and transformations (`.refine()`, `.transform()`, ...) can not be expressed in a JSON schema: they are not applied.
+A schema of such a library in `schema` without `defineResource` (e.g. from JavaScript) is converted as well, but then the hooks are not typed.
+
 <a id="openapi"></a>
 
 ### OpenAPI

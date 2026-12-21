@@ -77,6 +77,7 @@ import {
 import * as queryUtils from "./js/queryUtils";
 import * as schemaUtils from "./js/schemaUtils";
 import { generateOpenApiDocument } from "./js/openapi";
+import { convertStandardSchemaOfResource, defineResource } from "./js/standardSchema";
 import * as mapUtils from "./js/mapUtils";
 import { informationSchema } from "./js/informationSchema";
 
@@ -801,6 +802,9 @@ async function configure(
   global.sri4node_configuration = { logdebug } as TResolvedSriConfig;
 
   try {
+    // a schema of a schema library (e.g. Zod) that was not given through defineResource
+    sriConfig.resources.forEach(convertStandardSchemaOfResource);
+
     sriConfig.resources.forEach((resource) => {
       // initialize undefined hooks in all resources with empty list
       [
@@ -1974,6 +1978,7 @@ export {
   errorToLogObject,
   createDatabase,
   QueryResultError,
+  defineResource,
 };
 
 export * from "./js/typeDefinitions";
@@ -1991,3 +1996,8 @@ export type {
   TQuery,
   TQueryResult,
 } from "./js/db";
+export type {
+  TStandardJSONSchema,
+  TInferInput,
+  TResourceDefinitionWithStandardSchema,
+} from "./js/standardSchema";

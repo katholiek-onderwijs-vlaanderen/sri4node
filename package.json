@@ -75,7 +75,8 @@
     "test-console": "^1.1.0",
     "ts-sinon": "^2.0.2",
     "typescript": "^5.9.3",
-    "undici": "^8.5.0"
+    "undici": "^8.5.0",
+    "zod": "^4.6.7"
   },
   "overrides": {
     "serialize-javascript": "^7.0.5",

@@ -1,11 +1,40 @@
-import { TResourceDefinition } from "../../sri4node";
+import { z } from "zod";
 import * as Sri4Node from "../../index";
 
+/**
+ * This resource is defined with a Zod schema (through defineResource) instead of a JSON schema,
+ * to test the support for Standard JSON Schema.
+ */
 export default function (sri4node: typeof Sri4Node) {
-  const $s = sri4node.schemaUtils;
   const $m = sri4node.mapUtils;
 
-  const r: TResourceDefinition = {
+  const permalink = (type: string, description: string) =>
+    z
+      .object({
+        href: z
+          .string()
+          .regex(
+            new RegExp(`^${type}/[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$`),
+          )
+          .describe(description),
+      })
+      .describe(description);
+
+  const productSchema = z
+    .object({
+      key: z
+        .string()
+        .regex(/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/)
+        .describe("Identifier."),
+      name: z.string().describe("Name of the package."),
+      category: z.string().describe("Name of the package."),
+      package: permalink("/store/packages", "Relation to package."),
+      package2: permalink("/store/packages", "Relation to package (non-mandatory).").optional(),
+      package3: permalink("/store/packages", "Relation to package (non-mandatory).").optional(),
+    })
+    .meta({ title: "A product linked to a package." });
+
+  return sri4node.defineResource({
     type: "/store/products",
     metaType: "SRI4NODE_STORE_PRODUCT",
     map: {
@@ -23,20 +52,6 @@ export default function (sri4node: typeof Sri4Node) {
         columnToField: [$m.removeifnull],
       },
     },
-    schema: {
-      $schema: "http://json-schema.org/schema#",
-      title: "A product linked to a package.",
-      type: "object",
-      properties: {
-        key: $s.guid("Identifier."),
-        name: $s.string("Name of the package."),
-        category: $s.string("Name of the package."),
-        package: $s.permalink("/store/packages", "Relation to package."),
-        package2: $s.permalink("/store/packages", "Relation to package (non-mandatory)."),
-        package3: $s.permalink("/store/packages", "Relation to package (non-mandatory)."),
-      },
-      required: ["key", "name", "category", "package"],
-    },
-  };
-  return r;
+    schema: productSchema,
+  });
 }
