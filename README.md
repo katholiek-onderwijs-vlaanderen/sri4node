@@ -35,7 +35,7 @@ What the Fetch API cannot do, and so differs from sri4node on express (before th
 
 ## Development
 
-Use `bun install`, `bun run build` and `bun run test` (all scripts are in `package.json.scripts.sh`). Bun runs the TypeScript sources itself, also in the tests (mocha on Bun, no ts-node or tsx). `bun run build` bundles with `bun build` and generates the type definitions with tsc. The tests run against the bundle by default; `SRI4NODE_TEST_MODULE_TYPE=TS bun run test` runs them against the TypeScript sources.
+Use `bun install`, `bun run build` and `bun run test` (all scripts are in `package.json.scripts.sh`). Bun runs the TypeScript sources itself, also in the tests (mocha on Bun, no ts-node or tsx). `bun run build` bundles with `bun build` and generates the type definitions with tsc. The tests run against the bundle by default; `bun run test:ts` (or `SRI4NODE_TEST_MODULE_TYPE=TS bun run test`) runs them against the TypeScript sources.
 
 Things about Bun that matter for sri4node and its tests:
 

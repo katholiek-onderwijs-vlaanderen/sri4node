@@ -84,6 +84,16 @@ test() {
   return $R
 }
 
+# test:ts -> runs the tests against the TypeScript sources instead of the bundle
+#            (the same as SRI4NODE_TEST_MODULE_TYPE=TS with the test script, but without having
+#            to set an environment variable, so it can be allowed as one exact command)
+test_ts() {
+  (
+    export SRI4NODE_TEST_MODULE_TYPE=TS
+    test "$@"
+  )
+}
+
 # test:on_docker -> will run the tests on docker
 #                   given the bun and postgres (docker container) versions as arguments
 # Example: bun run test:on_docker [--continue] 1,15-alpine 1,18-alpine latest,17
@@ -152,7 +162,7 @@ test_inside_docker() {
 ### test:bundles -> will run the tests against the TypeScript sources and against the bundle
 ###                 (dist/sri4node.js) to check whether the bundle is ok
 test_bundles() {
-  SRI4NODE_TEST_MODULE_TYPE=TS bun run test &&
+  bun run test:ts &&
     SRI4NODE_TEST_MODULE_TYPE=BUNDLE bun run test
 }
 

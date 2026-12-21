@@ -26,6 +26,7 @@
     "pretest": ". \"$(dirname \"$npm_package_json\")/package.json.scripts.sh\" && $( echo ${npm_lifecycle_event} | tr ':' '_' )",
     "test:old:202310": ". \"$(dirname \"$npm_package_json\")/package.json.scripts.sh\" && $( echo ${npm_lifecycle_event} | tr ':' '_' )",
     "test": ". \"$(dirname \"$npm_package_json\")/package.json.scripts.sh\" && $( echo ${npm_lifecycle_event} | tr ':' '_' )",
+    "test:ts": ". \"$(dirname \"$npm_package_json\")/package.json.scripts.sh\" && $( echo ${npm_lifecycle_event} | tr ':' '_' )",
     "test:on_docker": ". \"$(dirname \"$npm_package_json\")/package.json.scripts.sh\" && $( echo ${npm_lifecycle_event} | tr ':' '_' )",
     "test:inside_docker": ". \"$(dirname \"$npm_package_json\")/package.json.scripts.sh\" && $( echo ${npm_lifecycle_event} | tr ':' '_' )",
     "test:bundles": ". \"$(dirname \"$npm_package_json\")/package.json.scripts.sh\" && $( echo ${npm_lifecycle_event} | tr ':' '_' )",
