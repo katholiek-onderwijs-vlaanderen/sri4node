@@ -1,43 +1,38 @@
 import { assert } from "chai";
-import express, { Request, Response } from "express";
+import { Hono } from "hono";
 import http from "http";
-import { AddressInfo } from "net";
+import { honoAdapter } from "../../js/honoAdapter";
 import {
   bindHttpResponse,
-  expressHttpRequest,
-  expressHttpResponse,
   httpResponseOf,
   TSriHttpRequest,
   TSriHttpResponse,
-  toExpressHandler,
 } from "../../js/httpAdapter";
+import { serveHono } from "../serveHono";
 
 /**
- * Starts an express server with one route, sends one request to it and returns
- * the status, headers, body and whether the server closed the connection afterwards.
+ * Starts a Hono server with one route (through the Hono adapter), sends one request to it and
+ * returns the status, headers and body.
  */
 async function roundTrip(
   handler: (req: TSriHttpRequest, resp: TSriHttpResponse) => Promise<void>,
   requestBody?: { chunks: string[]; end: boolean },
 ) {
-  const app = express();
-  app.use(express.json({ strict: false }));
-  app.post("/things/:key", toExpressHandler(handler));
-  const server = await new Promise<http.Server>((resolve) => {
-    const s = app.listen(0, () => resolve(s));
-  });
-  const { port } = server.address() as AddressInfo;
+  const app = new Hono({ strict: false });
+  const adapter = honoAdapter(app);
+  adapter.useJsonBodyParser({});
+  adapter.route("POST", "/things/:key", handler);
+  const server = await serveHono(app, 0);
   try {
     return await new Promise<{
       status: number;
       headers: http.IncomingHttpHeaders;
       body: string;
-      socketClosed: boolean;
     }>((resolve, reject) => {
       const agent = new http.Agent({ keepAlive: true });
       const clientReq = http.request(
         {
-          port,
+          port: server.port,
           agent,
           method: "POST",
           path: "/things/abc?x=1",
@@ -50,17 +45,8 @@ async function roundTrip(
           res.setEncoding("utf8");
           res.on("data", (chunk) => (body += chunk));
           res.on("end", () => {
-            const socket = clientReq.socket;
-            // give the server the chance to close the connection
-            setTimeout(() => {
-              resolve({
-                status: res.statusCode as number,
-                headers: res.headers,
-                body,
-                socketClosed: socket.destroyed || !socket.writable,
-              });
-              agent.destroy();
-            }, 100);
+            resolve({ status: res.statusCode as number, headers: res.headers, body });
+            agent.destroy();
           });
         },
       );
@@ -75,29 +61,38 @@ async function roundTrip(
       }
     });
   } finally {
-    server.closeAllConnections();
-    server.close();
+    await server.close();
   }
 }
 
-describe("httpAdapter (express)", () => {
-  it("maps the express request onto the neutral model", async () => {
-    let seen: TSriHttpRequest | undefined;
+describe("httpAdapter (hono)", () => {
+  it("maps the Hono request onto the neutral model", async () => {
+    let seen: Record<string, unknown> | undefined;
     await roundTrip(async (req, resp) => {
-      seen = req;
+      // read everything inside the handler: the route parameters are only known there
+      seen = {
+        method: req.method,
+        path: req.path,
+        originalUrl: req.originalUrl,
+        query: { ...req.query },
+        params: { ...req.params },
+        body: req.body,
+        protocol: req.protocol,
+        isComplete: req.isComplete(),
+        native: req.native,
+      };
       resp.send({ ok: true });
     });
     assert.isDefined(seen);
-    const req = seen as TSriHttpRequest;
-    assert.equal(req.method, "POST");
-    assert.equal(req.path, "/things/abc");
-    assert.equal(req.originalUrl, "/things/abc?x=1");
-    assert.deepEqual({ ...req.query }, { x: "1" });
-    assert.deepEqual({ ...req.params }, { key: "abc" });
-    assert.deepEqual(req.body, { a: 1 });
-    assert.equal(req.protocol, "http");
-    assert.isTrue(req.isComplete());
-    assert.isDefined(req.native);
+    assert.equal(seen?.method, "POST");
+    assert.equal(seen?.path, "/things/abc");
+    assert.equal(seen?.originalUrl, "/things/abc?x=1");
+    assert.deepEqual(seen?.query, { x: "1" });
+    assert.deepEqual(seen?.params, { key: "abc" });
+    assert.deepEqual(seen?.body, { a: 1 });
+    assert.equal(seen?.protocol, "http");
+    assert.isTrue(seen?.isComplete);
+    assert.isDefined(seen?.native);
   });
 
   it("sends status, headers and a JSON body", async () => {
@@ -113,7 +108,7 @@ describe("httpAdapter (express)", () => {
     assert.deepEqual(JSON.parse(res.body), { ok: true });
   });
 
-  it("adds a charset to a Content-Type without one, like express does", async () => {
+  it("adds a charset to a JSON Content-Type without one", async () => {
     const res = await roundTrip(async (_req, resp) => {
       resp.setHeader("Content-Type", "application/json");
       resp.end("{}");
@@ -128,7 +123,7 @@ describe("httpAdapter (express)", () => {
       resp.flushHeaders();
       sentStates.push(resp.headersSent);
       resp.write("a");
-      resp.flush(); // must not fail without a compression layer
+      resp.flush(); // must not fail without compression
       resp.end("b");
     });
     assert.deepEqual(sentStates, [false, true]);
@@ -140,11 +135,10 @@ describe("httpAdapter (express)", () => {
       resp.closeConnection();
       resp.send("done");
     });
-    assert.isFalse(res.socketClosed);
     assert.notEqual(res.headers.connection, "close");
   });
 
-  it("closeConnection closes the connection when the body was not read completely", async () => {
+  it("closeConnection asks to close the connection when the body was not read completely", async () => {
     const res = await roundTrip(
       async (req, resp) => {
         assert.isFalse(req.isComplete());
@@ -155,16 +149,14 @@ describe("httpAdapter (express)", () => {
     );
     assert.equal(res.body, "done");
     assert.equal(res.headers.connection, "close");
-    assert.isTrue(res.socketClosed);
   });
 
   it("binds a response to an sriRequest without adding a property", () => {
     const sriRequest = {};
-    const resp = expressHttpResponse({} as Request, { headersSent: false } as unknown as Response);
+    const resp = { headersSent: false } as unknown as TSriHttpResponse;
     assert.isUndefined(httpResponseOf(sriRequest));
     bindHttpResponse(sriRequest, resp);
     assert.strictEqual(httpResponseOf(sriRequest), resp);
     assert.deepEqual(Object.keys(sriRequest), []);
-    assert.isFunction(expressHttpRequest);
   });
 });

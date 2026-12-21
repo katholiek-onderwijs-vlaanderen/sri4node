@@ -163,7 +163,7 @@ export default function (
       const p = fetch(`${httpClient.getBaseUrl()}/persons/downStreamJSON`, {
         signal: controller.signal,
       }).catch(() => {});
-      await sleep(200); // make sure the request reached expressWrapper
+      await sleep(200); // make sure the request reached the route handler
       controller.abort();
       await p;
       await sleep(100); // let the 'close' event fire on the server

@@ -362,7 +362,7 @@ export default function (httpClient) {
     });
 
     it("streaming custom route: a body fully consumed in beforeStreamingHandler should not be treated as an aborted request", async () => {
-      // text/plain: express.json skips it, so the body really arrives via sriRequest.inStream
+      // text/plain: the JSON body parser skips it, so the body really arrives via sriRequest.inStream
       const payload = "some plain text body ".repeat(100);
       const { status, body } = await new Promise<{ status: number; body: string }>(
         (resolve, reject) => {

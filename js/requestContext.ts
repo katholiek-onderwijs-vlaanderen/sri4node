@@ -28,7 +28,7 @@ if (!g[STORAGE_KEY]) {
 const requestContextStorage: AsyncLocalStorage<TRequestContext> = g[STORAGE_KEY];
 
 /**
- * Run the emit of an event emitter (like the express request and response) in the given context,
+ * Run the emit of an event emitter (like the request body stream and the response stream) in the given context,
  * so all listeners of this request have the context, also when the event is triggered by something
  * outside of the request (for example the socket emitting data of the incoming request body).
  * This replaces cls-hooked's bindEmitter.
@@ -42,7 +42,7 @@ function bindEmitterToContext(emitter: EventEmitter, context: TRequestContext) {
 
 /**
  * Run fun (and everything it triggers) in a new request context.
- * The emitters (the express request and response) are bound to that same context.
+ * The emitters (the request body stream and the response stream) are bound to that same context.
  */
 function runInRequestContext<T>(
   context: TRequestContext,

@@ -3,10 +3,10 @@
  *
  * Hono works with the Fetch API (Request, Response and web streams), so it runs on Bun.serve,
  * Deno and Node.js (via @hono/node-server). This adapter only uses that API, plus Node's stream
- * and zlib modules (also available on Bun), and never imports hono itself: an app that uses the
- * express adapter does not need hono.
+ * and zlib modules (also available on Bun), and never imports hono itself: sri4node does not
+ * depend on (a version of) hono.
  *
- * Differences with the express adapter, because the Fetch API has no equivalent:
+ * Limits of the Fetch API:
  *  - addTrailers does nothing: a Fetch Response has no trailers, so in streaming mode the
  *    Server-Timing information is only logged, not sent to the client.
  *  - closeConnection can only close the socket itself on @hono/node-server (which gives access
@@ -52,19 +52,19 @@ const hasBody = (headers: IncomingHttpHeaders) =>
 
 const statusesWithoutBody = new Set([101, 103, 204, 205, 304]);
 
-/** content types worth compressing (cfr. the compressible types of the compression middleware) */
+/** content types worth compressing (the compressible types of the compression middleware) */
 const isCompressible = (contentType: string | null) =>
   contentType !== null && /^(text\/|application\/(.+\+)?(json|javascript|xml))/i.test(contentType);
 
-/** what the compression middleware does too: no compression for small complete bodies */
+/** like the compression middleware: no compression for small complete bodies */
 const compressionThreshold = 1024;
 
 /**
- * Parses a size limit like the one of express.json(): a number of bytes or a string like '50mb'.
+ * Parses a size limit: a number of bytes or a string like '50mb' (the format express.json() used).
  */
 const parseSizeLimit = (limit: string | number | undefined): number => {
   if (limit === undefined) {
-    return 100 * 1024; // default of express.json()
+    return 100 * 1024; // 100kb, the default of express.json() that sri4node used before
   }
   if (typeof limit === "number") {
     return limit;
@@ -77,7 +77,7 @@ const parseSizeLimit = (limit: string | number | undefined): number => {
   return Math.floor(parseFloat(match[1]) * units[(match[2] ?? "b").toLowerCase()]);
 };
 
-/** adds a charset to a JSON or text Content-Type without one, like express does */
+/** adds a charset to a JSON or text Content-Type without one (as sri4node did on express) */
 const withCharset = (contentType: string) =>
   /;\s*charset=/i.test(contentType) || !/^(text\/|application\/json)/i.test(contentType)
     ? contentType
@@ -513,7 +513,7 @@ const honoAdapter = (app: THonoAppLike): TSriHttpAdapter => {
         }
         const text = Buffer.concat(chunks).toString("utf8");
         try {
-          // like express.json() with strict: false: any JSON value, and {} for an empty body
+          // any JSON value (not only objects and arrays), and {} for an empty body
           state.body = text.trim() === "" ? {} : JSON.parse(text);
         } catch (err) {
           fail(400, `invalid JSON: ${(err as Error).message}`);

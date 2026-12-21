@@ -6,7 +6,7 @@
  * - everything else in the route is matched literally
  * - the whole path must match; a query string after it ('?...') is allowed
  *
- * Other route-parser or express syntax (splats like '*rest', optional parts '(...)', '?' or
+ * Other route-parser, express or Hono syntax (splats like '*rest', optional parts '(...)', '?' or
  * regular expressions) is not supported: compileRoute throws for it, so that a custom route
  * using it fails at startup instead of silently not matching in a batch.
  */

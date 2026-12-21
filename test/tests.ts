@@ -7,7 +7,6 @@ import sleep from "await-sleep";
 import * as context from "./context";
 
 import httpClientMod from "./httpClient";
-import { Server } from "http";
 
 // option 1: use the typescript files to test against
 import * as sri4nodeTS from "../index"; // index is needed, otherwise it will use what is indicated in package.json/main !!!
@@ -166,11 +165,7 @@ describe("Sri4node SERVER TESTS", function () {
 
     console.log("Stopping the server.");
     if (testContext.server) {
-      const server = testContext.server;
-      await new Promise<void>((resolve) => {
-        server.close(() => resolve());
-        server.closeAllConnections(); // Node >= 18.2: also close idle keep-alive sockets
-      });
+      await testContext.server.close();
     }
     await Promise.race([
       testContext.sriServerInstance?.close(),

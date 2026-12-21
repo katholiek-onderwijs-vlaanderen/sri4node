@@ -89,7 +89,6 @@ import { overloadProtectionFactory } from "./js/overloadProtection";
 import { getReqId, runInRequestContext } from "./js/requestContext";
 import { honoAdapter } from "./js/honoAdapter";
 import {
-  expressAdapter,
   TSriHttpAdapter,
   httpResponseOf,
   isJsonRequest,
@@ -773,7 +772,7 @@ const listRegisteredRoutes = (routes: Array<{ method: string; path: string }>) =
 /**
  * The main function that configures an sri4node api on top of an HTTP framework,
  * and based on an sriConfig object
- * @param http the adapter of the HTTP framework, for example expressAdapter(app)
+ * @param http the adapter of the HTTP framework, for example honoAdapter(app)
  * @param sriConfig the config object
  */
 async function configure(
@@ -782,7 +781,7 @@ async function configure(
 ): Promise<TSriServerInstance> {
   if (typeof (http as Partial<TSriHttpAdapter>)?.useJsonBodyParser !== "function") {
     throw new Error(
-      "[sri4node] the first argument of configure() must be an HTTP adapter, for example sri4node.honoAdapter(app) or sri4node.expressAdapter(app)",
+      "[sri4node] the first argument of configure() must be an HTTP adapter, for example sri4node.honoAdapter(app)",
     );
   }
 
@@ -886,7 +885,7 @@ async function configure(
         try {
           // Compile the JSON schema to see if there are errors + store it for later usage
           debug("general", `Going to compile JSON schema of ${resourceDefinition.type}`);
-          // validateKey is used with express request params which are always strings,
+          // validateKey is used with route params which are always strings,
           // so the schema needs to be checked without complaining about the fact that
           // it is a string, even when key is defined asa number for example
           resourceDefinition.validateKey = ajvWithCoerceTypes.compile(keyPropertyDefinition);
@@ -922,7 +921,7 @@ async function configure(
 
     const pgp = getPgp();
 
-    // before registering routes in express, call startUp hook
+    // before registering routes, call startUp hook
     await applyHooks("start up", sriConfig.startUp || [], (f) => f(db, pgp));
 
     const currentInformationSchema = await informationSchema(dbR, sriConfig);
@@ -1857,7 +1856,7 @@ async function configure(
 
     global.sri4node_internal_interface = internalSriRequest;
 
-    // so we can add it to every sriRequest via expressRequest.app.get('sriInternalRequest')
+    // passed to every hook that can make internal requests
     const sriInternalUtils: TSriInternalUtils = {
       internalSriRequest,
     };
@@ -1907,7 +1906,7 @@ async function configure(
       },
     };
 
-    // register individual routes in express
+    // register individual routes on the HTTP adapter
     batchHandlerMap.forEach(
       ({ route, verb, func, config, mapping, streaming, readOnly, isBatch }) => {
         // Also use phaseSyncedSettle like in batch to use same shared code,
@@ -1954,11 +1953,9 @@ async function configure(
   }
 }
 
-/* express.js application, configuration for roa4node */
 // export = // for typescript
 export {
   configure,
-  expressAdapter,
   honoAdapter,
   debugAnyChannelAllowed as debug, // debugAnyChannelAllowed(ch, msg) => debug(null, ch, msg)
   error,

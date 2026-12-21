@@ -1187,7 +1187,7 @@ function getPgp() {
 
 /**
  * This function will generate a new SriRequest object, based on some parameters.
- * Since the SriRequest is some kind of 'abstraction' over the express request,
+ * Since the SriRequest is some kind of 'abstraction' over the HTTP request,
  * which was introduced in order to be able to reuse the same code for operations
  * that would run from inside a batch request for example, this method will be called
  * from multiple places: once when a regular api request gets initated, but in case of

@@ -1,21 +1,21 @@
 import { assert } from "chai";
 import * as context from "./context";
 import sinon from "ts-sinon";
-import express from "express";
+import { Hono } from "hono";
 
 const sinonSandbox = sinon.createSandbox();
 
 export default (sri4nodeHolder: { sri4node: any }, port, logdebug, dummyLogger) => {
   describe("Sri4node configure() arguments", function () {
-    it("should refuse a bare express app instead of an HTTP adapter", async function () {
+    it("should refuse a bare Hono app instead of an HTTP adapter", async function () {
       let err: Error | undefined;
       try {
-        await sri4nodeHolder.sri4node.configure(express(), { resources: [] });
+        await sri4nodeHolder.sri4node.configure(new Hono(), { resources: [] });
       } catch (e) {
         err = e as Error;
       }
       assert.isDefined(err, "expected configure() to fail");
-      assert.include(err?.message, "expressAdapter(app)");
+      assert.include(err?.message, "honoAdapter(app)");
     });
   });
 
@@ -26,7 +26,7 @@ export default (sri4nodeHolder: { sri4node: any }, port, logdebug, dummyLogger) 
 
     after(async () => {
       sinonSandbox.restore();
-      console.log("Stopping express server (was not stopped as we stubbed process.exit !).");
+      console.log("Stopping the server (was not stopped as we stubbed process.exit !).");
       server && (await server.close());
       sriServerInstance && (await sriServerInstance.close());
       console.log("Done.");
@@ -58,7 +58,7 @@ export default (sri4nodeHolder: { sri4node: any }, port, logdebug, dummyLogger) 
 
     after(async () => {
       sinonSandbox.restore();
-      console.log("Stopping express server (was not stopped as we stubbed process.exit !).");
+      console.log("Stopping the server (was not stopped as we stubbed process.exit !).");
       server && (await server.close());
       sriServerInstance && (await sriServerInstance.close());
       console.log("Done.");
@@ -91,7 +91,7 @@ export default (sri4nodeHolder: { sri4node: any }, port, logdebug, dummyLogger) 
 
     after(async () => {
       sinonSandbox.restore();
-      console.log("Stopping express server (was not stopped as we stubbed process.exit !).");
+      console.log("Stopping the server (was not stopped as we stubbed process.exit !).");
       server && (await server.close());
       sriServerInstance && (await sriServerInstance.close());
       console.log("Done.");

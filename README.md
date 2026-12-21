@@ -16,29 +16,28 @@ Installation is simple using npm :
     $ cd [your_project]
     $ npm install katholiek-onderwijs-vlaanderen/sri4node
 
-You will also want to install an HTTP framework: [Hono](https://hono.dev) (recommended) or Express.js.
+You will also want to install the HTTP framework [Hono](https://hono.dev). Express is not supported anymore.
 
     $ npm install hono @hono/node-server   # @hono/node-server only when running on Node.js
-    $ npm install express                   # or this
 
-The framework is _technically_ not a dependency (as in npm dependencies) of sri4node. You create the app yourself and pass it to sri4node via an HTTP adapter (`sri4node.honoAdapter(app)` or `sri4node.expressAdapter(app)`, see [configure](#configure)). This allows you to keep full control over the order of registering middleware.
+Hono is _technically_ not a dependency (as in npm dependencies) of sri4node. You create the app yourself and pass it to sri4node via the Hono adapter (`sri4node.honoAdapter(app)`, see [configure](#configure)). This allows you to keep full control over the order of registering middleware.
 
 The core of sri4node does not depend on a framework: it only talks to the adapter (`TSriHttpAdapter`), with a framework-neutral request and response (`TSriHttpRequest`, `TSriHttpResponse`).
 
-### Hono or express
+### Hono
 
-Hono works with the Fetch API (Request, Response and web streams), so the same app runs on Bun (`Bun.serve`) and on Node.js (`@hono/node-server`). The Hono adapter does not import hono itself, and Hono 5 needs Node.js >= 22.12. Create the app with `new Hono({ strict: false })`, so `/persons/` is handled like `/persons`, as express does.
+Hono works with the Fetch API (Request, Response and web streams), so the same app runs on Bun (`Bun.serve`) and on Node.js (`@hono/node-server`). The Hono adapter does not import hono itself, and Hono 5 needs Node.js >= 22.12. Create the app with `new Hono({ strict: false })`, so `/persons/` is handled like `/persons`.
 
-What the Fetch API cannot do, and so differs from express:
+What the Fetch API cannot do, and so differs from sri4node on express (before this version):
 
 - **No trailers.** In streaming mode (streaming batch, streaming custom routes) the `Server-Timing` information can only be sent as a trailer: with Hono it is logged (log channel `server-timing`) but not sent to the client, and no `Trailer` header is announced.
 - **Closing a half-read connection.** When a streaming upload is not read completely, the connection must not be reused. On Node.js the adapter closes the socket itself. On Bun it can only use a `Connection: close` header, so every streaming response to a request whose body is not complete yet when the response starts gets that header (a new connection after such an upload).
 - **Compression** is done by the adapter itself (gzip, for JSON and text, complete bodies from 1KB), because the keep-alive mechanism of streaming responses must be able to flush the compressor.
-- **JSON body parsing** is done by the adapter itself as well, with the same rules as `express.json({ strict: false })`: only for `Content-Type: application/json`, with `bodyParserLimit` as size limit (413 above it, 400 for invalid JSON).
+- **JSON body parsing** is done by the adapter itself as well, with the rules that `express.json({ strict: false })` used before: any JSON value, only for `Content-Type: application/json`, with `bodyParserLimit` as size limit (413 above it, 400 for invalid JSON).
 
 ## Bun (experimental)
 
-sri4node also runs on [Bun](https://bun.sh) instead of Node.js. Every script in package.json works with both package managers, so for development you can use `bun install`, `bun run build:esbuild` and `bun run test` instead of their npm equivalents. With Bun the tests run on the Bun runtime, and Bun runs the TypeScript sources itself (no ts-node or tsx). The tests use Hono (on `Bun.serve` with Bun, on `@hono/node-server` with Node.js); set `SRI4NODE_TEST_HTTP=express` to run them with the express adapter.
+sri4node also runs on [Bun](https://bun.sh) instead of Node.js. Every script in package.json works with both package managers, so for development you can use `bun install`, `bun run build:esbuild` and `bun run test` instead of their npm equivalents. With Bun the tests run on the Bun runtime, and Bun runs the TypeScript sources itself (no ts-node or tsx). The tests use Hono (on `Bun.serve` with Bun, on `@hono/node-server` with Node.js).
 
 Differences with Node.js that matter for sri4node and its tests:
 
@@ -241,9 +240,8 @@ Next step is to pass an HTTP adapter for your app and the sri4node config object
 a reference to pgp (an initialised version of the pgPromise library, see http://vitaly-t.github.io/pg-promise), db (pgPromise database object, see http://vitaly-t.github.io/pg-promise/Database.html) and a close() function.
 
     const sriServerInstance = await sri4node.configure(sri4node.honoAdapter(app), sriConfig);
-    // with express: await sri4node.configure(sri4node.expressAdapter(app), sriConfig);
 
-The first argument used to be the express app itself: passing the app without an adapter now fails with an error.
+The first argument used to be the express app itself, later an express or Hono adapter. Express is not supported anymore: passing an app without the adapter fails with an error.
 
 Now we can start the server to start serving up our SRI REST interface. On Bun:
 
@@ -255,8 +253,6 @@ On Node.js:
 
     const { serve } = require('@hono/node-server');
     serve({ fetch: app.fetch, port: process.env.PORT || 5000 });
-
-With express: `app.listen(process.env.PORT || 5000)`.
 
 # Changes in sri4node 2.0
 
@@ -347,7 +343,7 @@ transformRequest(httpRequest, sriRequest, tx, internalUtils);
 
 This function is called at the very start of each http request (i.e. for batch only once). Based on the httpRequest (maybe some headers?) you could make changes to the sriRequest object (like maybe add the user's identity if it can be deducted from the headers).
 
-`httpRequest` is the framework-neutral `TSriHttpRequest` (method, path, originalUrl, query, params, headers, protocol, body, ...), not the express request anymore. If you really need the framework's own object, it is available as `httpRequest.native` (the Hono Context, or the express request), but that ties your hook to that framework.
+`httpRequest` is the framework-neutral `TSriHttpRequest` (method, path, originalUrl, query, params, headers, protocol, body, ...), not the express request anymore. If you really need the framework's own object, it is available as `httpRequest.native` (the Hono Context), but that ties your hook to that framework.
 
 #### beforePhase
 
@@ -492,7 +488,7 @@ Example:
 ```javascript
 import { myPluginFactory } from 'my-plugin'
 
-sri4node.configure( sri4node.expressAdapter(app),
+sri4node.configure( sri4node.honoAdapter(app),
   {
     // add some sri4node plugins
     plugins : [

@@ -9,7 +9,7 @@ import { debug } from "../js/common";
 import { THttpClient } from "./httpClient";
 import { TSriConfig } from "../sri4node";
 import * as sri4nodeTS from "../index"; // index is needed, otherwise it will use what is indicated in package.json/main !!!
-import express from "express";
+import { Hono } from "hono";
 
 import * as context from "./context";
 import { IDatabase } from "pg-promise";
@@ -67,11 +67,8 @@ export default function (
         addOrResetSpy(plugin, "install");
         addOrResetSpy(plugin, "close");
       });
-      const app = express();
-      const sriServerInstance = await sri4nodeTS.configure(
-        sri4nodeTS.expressAdapter(app),
-        sriConfig,
-      );
+      const app = new Hono();
+      const sriServerInstance = await sri4nodeTS.configure(sri4nodeTS.honoAdapter(app), sriConfig);
       sriConfig.plugins?.forEach((plugin) => {
         sinon.assert.calledOnce(plugin.install as sinon.SinonSpy);
         sinon.assert.notCalled(plugin.close as sinon.SinonSpy);
@@ -121,9 +118,9 @@ export default function (
           addOrResetSpy(plugin, "install");
           addOrResetSpy(plugin, "close");
         });
-        const app = express();
+        const app = new Hono();
         const sriServerInstance = await sri4nodeTS.configure(
-          sri4nodeTS.expressAdapter(app),
+          sri4nodeTS.honoAdapter(app),
           sriConfig,
         );
         sriConfig.plugins?.forEach((plugin) => {
@@ -172,9 +169,9 @@ export default function (
           addOrResetSpy(plugin, "install");
           addOrResetSpy(plugin, "close");
         });
-        const app = express();
+        const app = new Hono();
         const sriServerInstance = await sri4nodeTS.configure(
-          sri4nodeTS.expressAdapter(app),
+          sri4nodeTS.honoAdapter(app),
           sriConfig,
         );
 
@@ -215,9 +212,9 @@ export default function (
             addOrResetSpy(plugin, "close");
           }
         });
-        const app = express();
+        const app = new Hono();
         const sriServerInstance = await sri4nodeTS.configure(
-          sri4nodeTS.expressAdapter(app),
+          sri4nodeTS.honoAdapter(app),
           sriConfig,
         );
 
@@ -261,9 +258,9 @@ export default function (
             addOrResetSpy(plugin, "close");
           }
         });
-        const app = express();
+        const app = new Hono();
         const sriServerInstance = await sri4nodeTS.configure(
-          sri4nodeTS.expressAdapter(app),
+          sri4nodeTS.honoAdapter(app),
           sriConfig,
         );
 
