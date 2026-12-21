@@ -198,6 +198,10 @@ export default function (sri4node: typeof Sri4Node) {
       {
         routePostfix: "/:key/simple",
         httpMethods: ["GET"],
+        openApi: {
+          summary: "A simple text about one person",
+          responseBody: { type: "string" },
+        },
         handler: simpleOutput,
         beforeHandler: disallowOnePerson("da6dcc12-c46f-4626-a965-1a00536131b2"), // Ingrid Ohno
       },

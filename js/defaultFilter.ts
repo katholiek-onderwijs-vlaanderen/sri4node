@@ -653,4 +653,4 @@ function defaultFilter(
   }
 }
 
-export { defaultFilter, toEscapedStringLiteral };
+export { defaultFilter, toEscapedStringLiteral, getFieldBaseType };

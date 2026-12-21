@@ -76,6 +76,7 @@ import {
 } from "./js/typeDefinitions";
 import * as queryUtils from "./js/queryUtils";
 import * as schemaUtils from "./js/schemaUtils";
+import { generateOpenApiDocument } from "./js/openapi";
 import * as mapUtils from "./js/mapUtils";
 import { informationSchema } from "./js/informationSchema";
 
@@ -210,62 +211,70 @@ function getMetaSchemaObject(path, mapping) {
 }
 
 /**
+ * The JSON schema of a resource as GET /{type}/schema returns it:
+ * the schema of the resource with the $$meta properties nested in $$meta.
+ */
+const getSchemaWithMeta = (type: string): Record<string, unknown> => {
+  const routePath = `${type}/schema`;
+  const mapping = typeToMapping(type);
+
+  // the schema is changed below in ways its JSONSchema4 type does not describe
+  const schema: any = deepClone(mapping.schema);
+  if (schema.properties) {
+    schema.properties.$$meta = getMetaSchemaObject(routePath, mapping);
+
+    // Move any flat "$$meta.xxxx" properties into the nested $$meta.properties object
+    Object.keys(schema.properties)
+      .filter((propName) => propName.startsWith("$$meta."))
+      .forEach((propName) => {
+        const subKey = propName.substring("$$meta.".length); // strip "$$meta." prefix
+        // move the property into $$meta.properties[subKey]
+        if (!Object.prototype.hasOwnProperty.call(schema.properties.$$meta.properties, subKey)) {
+          schema.properties.$$meta.properties[subKey] = schema.properties[propName];
+          // remove the flat property from the root
+          delete schema.properties[propName];
+        }
+      });
+
+    // Move any flat "$$meta.xxxx" entries from the root "required" array into
+    // $$meta.required, and require the parent $$meta object if at least one
+    // nested field is required.
+    if (Array.isArray(schema.required)) {
+      const metaRequiredSubKeys = schema.required
+        .filter((propName) => propName.startsWith("$$meta."))
+        .map((propName) => propName.substring("$$meta.".length));
+
+      if (metaRequiredSubKeys.length > 0) {
+        // remove the flat "$$meta.*" entries from the root required array
+        schema.required = schema.required.filter((propName) => !propName.startsWith("$$meta."));
+
+        // add the nested required entries to $$meta.required (avoid duplicates)
+        const existingMetaRequired = Array.isArray(schema.properties.$$meta.required)
+          ? schema.properties.$$meta.required
+          : [];
+        schema.properties.$$meta.required = [
+          ...new Set([...existingMetaRequired, ...metaRequiredSubKeys]),
+        ];
+
+        // require the parent $$meta object itself
+        if (!schema.required.includes("$$meta")) {
+          schema.required.push("$$meta");
+        }
+      }
+    }
+  }
+
+  return schema;
+};
+
+/**
  * Handle GET /{type}/schema
  */
 const getSchema =
   (type: string): TSriHttpHandler =>
   async (_req, resp) => {
-    const routePath = `${type}/schema`;
-    const mapping = typeToMapping(type);
-
-    // the schema is changed below in ways its JSONSchema4 type does not describe
-    const schema: any = deepClone(mapping.schema);
-    if (schema.properties) {
-      schema.properties.$$meta = getMetaSchemaObject(routePath, mapping);
-
-      // Move any flat "$$meta.xxxx" properties into the nested $$meta.properties object
-      Object.keys(schema.properties)
-        .filter((propName) => propName.startsWith("$$meta."))
-        .forEach((propName) => {
-          const subKey = propName.substring("$$meta.".length); // strip "$$meta." prefix
-          // move the property into $$meta.properties[subKey]
-          if (!Object.prototype.hasOwnProperty.call(schema.properties.$$meta.properties, subKey)) {
-            schema.properties.$$meta.properties[subKey] = schema.properties[propName];
-            // remove the flat property from the root
-            delete schema.properties[propName];
-          }
-        });
-
-      // Move any flat "$$meta.xxxx" entries from the root "required" array into
-      // $$meta.required, and require the parent $$meta object if at least one
-      // nested field is required.
-      if (Array.isArray(schema.required)) {
-        const metaRequiredSubKeys = schema.required
-          .filter((propName) => propName.startsWith("$$meta."))
-          .map((propName) => propName.substring("$$meta.".length));
-
-        if (metaRequiredSubKeys.length > 0) {
-          // remove the flat "$$meta.*" entries from the root required array
-          schema.required = schema.required.filter((propName) => !propName.startsWith("$$meta."));
-
-          // add the nested required entries to $$meta.required (avoid duplicates)
-          const existingMetaRequired = Array.isArray(schema.properties.$$meta.required)
-            ? schema.properties.$$meta.required
-            : [];
-          schema.properties.$$meta.required = [
-            ...new Set([...existingMetaRequired, ...metaRequiredSubKeys]),
-          ];
-
-          // require the parent $$meta object itself
-          if (!schema.required.includes("$$meta")) {
-            schema.required.push("$$meta");
-          }
-        }
-      }
-    }
-
     resp.setHeader("Content-Type", "application/json");
-    resp.send(schema);
+    resp.send(getSchemaWithMeta(type));
   };
 
 const getResourcesOverview: TSriHttpHandler = async (_req, resp) => {
@@ -1464,6 +1473,7 @@ async function configure(
                   streaming,
                   readOnly,
                   isBatch: false,
+                  customRoute: cr,
                 });
               }
             } else if (isStreamingCustomRouteDefinition(cr)) {
@@ -1724,6 +1734,7 @@ async function configure(
                 streaming: true,
                 readOnly: method.toUpperCase() === "GET" ? true : !!cr.readOnly,
                 isBatch: false,
+                customRoute: cr,
               });
             } else if (cr.handler !== undefined) {
               const { handler } = cr;
@@ -1768,6 +1779,7 @@ async function configure(
                 streaming: false,
                 readOnly: method.toUpperCase() === "GET" ? true : !!cr.readOnly,
                 isBatch: false,
+                customRoute: cr,
               });
             } else {
               throw new Error("No handlers defined");
@@ -1904,6 +1916,33 @@ async function configure(
       ),
       (e) => e.verb,
     );
+
+    // the OpenAPI document, generated at the first request
+    const openApiOptions = resolvedSriConfig.openApi ?? {};
+    if (openApiOptions.enabled !== false) {
+      let openApiDocument: Record<string, unknown> | undefined;
+      registerRoute(
+        "GET",
+        openApiOptions.path ?? "/openapi.json",
+        middlewareErrorWrapper(async (_req, resp) => {
+          if (openApiDocument === undefined) {
+            openApiDocument = generateOpenApiDocument({
+              resources: resolvedSriConfig.resources,
+              informationSchema: resolvedSriConfig.informationSchema,
+              routes: batchHandlerMap,
+              schemaWithMeta: getSchemaWithMeta,
+              globalBatchPath: resolvedSriConfig.enableGlobalBatch
+                ? `${resolvedSriConfig.globalBatchRoutePrefix ?? ""}/batch`
+                : undefined,
+              apiDescription: resolvedSriConfig.description,
+              options: openApiOptions,
+            });
+          }
+          resp.setHeader("Content-Type", "application/json");
+          resp.send(openApiDocument);
+        }),
+      );
+    }
 
     registerRoute("GET", "/", async (_req, resp) => redirect(resp, "/resources"));
 

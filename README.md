@@ -261,6 +261,63 @@ Things that are different from pg-promise:
 
 `sri4node.createDatabase(databaseConnectionParameters)` creates a separate pool (close it with `close()`).
 
+<a id="openapi"></a>
+
+### OpenAPI
+
+sri4node generates an [OpenAPI 3.1](https://spec.openapis.org/oas/v3.1.0) document of the API and serves it at `GET /openapi.json`.
+It is generated from the configuration: the JSON schemas of the resources (converted from draft-04 to the dialect of OpenAPI 3.1), the routes sri4node registers for them (list, CRUD, batch, isPartOf, schema and the custom routes), the list parameters and the filters of the default filter.
+
+Configure it with `sriConfig.openApi` (all properties are optional):
+
+```javascript
+openApi: {
+  enabled: true, // false: no document
+  path: "/openapi.json",
+  title: "Persons API", // default: sriConfig.description
+  version: "1.0.0",
+  description: "...",
+  servers: [{ url: "https://api.example.org" }],
+  // 'basic' (default): per column only ?{column}= and ?{column}In= (the other operators are in their description)
+  // 'all': every operator (?nameContains=, ?modifiedAfter=, ...), which makes the document a lot bigger
+  // 'none': no filters of the default filter
+  defaultFilters: "basic",
+}
+```
+
+Resources and custom routes can describe themselves with an optional `openApi` property:
+
+```javascript
+{
+  type: "/persons",
+  openApi: {
+    description: "The persons", // default: the title or description of the schema
+    queryParameters: { communities: "Only the persons of these communities (comma separated hrefs)" },
+  },
+  customRoutes: [
+    {
+      routePostfix: "/:key/simple",
+      httpMethods: ["GET"],
+      handler: simpleOutput,
+      openApi: {
+        summary: "A simple text about one person",
+        queryParameters: { lang: { description: "the language", schema: { type: "string", enum: ["nl", "en"] } } },
+        requestBody: { type: "object", properties: { ... } }, // JSON schema
+        responseBody: { type: "string" }, // JSON schema
+        responseContentType: "text/plain", // when the response is not JSON
+      },
+    },
+  ],
+}
+```
+
+To show the document, add a viewer to the app, for example Swagger UI with [@hono/swagger-ui](https://github.com/honojs/middleware/tree/main/packages/swagger-ui):
+
+```javascript
+import { swaggerUI } from "@hono/swagger-ui";
+app.get("/docs", swaggerUI({ url: "/openapi.json" }));
+```
+
 To log the database interaction, enable the log channels `sql` (every query with its values) and `db` (start, commit and rollback of tasks and transactions), see [Logging](#logging).
 
 <a id="configure"></a>

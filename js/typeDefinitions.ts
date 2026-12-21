@@ -389,6 +389,49 @@ export type TCustomRouteGeneralProperties = {
   routePostfix: TUriPath;
   httpMethods: THttpMethod[];
   readOnly?: boolean; // might only be used internally, in that case should be removed here
+  /** how the route is described in the OpenAPI document (GET /openapi.json) */
+  openApi?: TOpenApiOperationDocs;
+};
+
+/**
+ * The documentation of a custom route in the OpenAPI document.
+ * The schemas are JSON schemas (like the schema of a resource).
+ */
+export type TOpenApiOperationDocs = {
+  summary?: string;
+  description?: string;
+  /** the query parameters: name -> description (and optionally a schema) */
+  queryParameters?: Record<string, string | { description?: string; schema?: JSONSchema4 }>;
+  /** the JSON body of the request */
+  requestBody?: JSONSchema4;
+  /** the JSON body of a successful response */
+  responseBody?: JSONSchema4;
+  /** the content type of a successful response, when it is not JSON (e.g. 'text/csv') */
+  responseContentType?: string;
+};
+
+/**
+ * The OpenAPI document that sri4node generates (GET /openapi.json by default).
+ */
+export type TOpenApiConfig = {
+  /** false: no OpenAPI document (default true) */
+  enabled?: boolean;
+  /** the path of the document (default '/openapi.json') */
+  path?: string;
+  /** info.title (default: the description of the configuration, or 'sri4node API') */
+  title?: string;
+  /** info.version (default '1.0.0') */
+  version?: string;
+  /** info.description */
+  description?: string;
+  servers?: Array<{ url: string; description?: string }>;
+  /**
+   * Which filters of the default filter are documented for every column:
+   * 'basic' (default): {column} and {column}In, with the other operators in their description;
+   * 'all': every operator (e.g. ?nameContains=, ?modifiedAfter=), which makes the document a lot bigger;
+   * 'none': no filters of the default filter.
+   */
+  defaultFilters?: "basic" | "all" | "none";
 };
 
 /**
@@ -692,6 +735,14 @@ export type TResourceDefinition = {
   // to make sure only the relevant results are returned
   query?: TSriQueryFun;
 
+  /** how the resource is described in the OpenAPI document (GET /openapi.json) */
+  openApi?: {
+    /** the description of the resource (default: the title or description of its schema) */
+    description?: string;
+    /** the query parameters of the query functions: name -> description (and optionally a schema) */
+    queryParameters?: Record<string, string | { description?: string; schema?: JSONSchema4 }>;
+  };
+
   // "POSSIBLE_FUTURE_QUERY": {
   //   // THIS SHOULD ALWAYS WORK defaultFilter,
   //   _rootWithContextContains: {
@@ -743,6 +794,8 @@ export type TBatchHandlerRecord = {
   streaming: boolean;
   readOnly: boolean;
   isBatch: boolean;
+  /** the custom route this route was generated for (undefined for the standard routes) */
+  customRoute?: TCustomRoute;
 };
 // EXPERIMENT: I think it would be better to separate func, which can have 2 types, into 2 separate
 // properties, one for each type. This would make the type system more precise.
@@ -796,6 +849,9 @@ export type TSriConfig = {
 
   defaultlimit?: boolean;
   resources: TResourceDefinition[];
+
+  /** the OpenAPI document of the API (see TOpenApiConfig) */
+  openApi?: TOpenApiConfig;
 
   /**
    * This is a global hook. It is called during configuration, before anything is done.
