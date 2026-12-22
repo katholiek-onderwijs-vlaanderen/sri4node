@@ -225,6 +225,7 @@ describe("Sri4node SERVER TESTS", function () {
   runTestIfNeeded("./testStandardSchema.ts", [httpClient]);
 
   runTestIfNeeded("./testListenNotify.ts");
+  runTestIfNeeded("./testPreparedStatements.ts");
 
   runTestIfNeeded("./testDbError.ts", [httpClient, testContext]);
 });

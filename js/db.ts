@@ -11,10 +11,14 @@
  *
  * The TSriDb interface offers the methods of pg-promise that sri4node and its applications use:
  * query, any, manyOrNone, many, one, oneOrNone, none, result, tx and task.
+ *
+ * A query object with a name ({ name, text, values }) runs as a named prepared statement, as in
+ * pg-promise: see runNamedQuery.
  */
 // eslint-disable-next-line import/no-unresolved -- a built-in module of Bun
 import { SQL, type ReservedSQL } from "bun";
 import pgTypes from "pg-types";
+import { createHash } from "crypto";
 
 /** pg-types with the OID as a number (its types only accept the built-in OIDs) */
 const textTypes = pgTypes as unknown as {
@@ -25,8 +29,14 @@ const textTypes = pgTypes as unknown as {
 /** The parameters of a query: an array, or a single value that is not an array */
 type TQueryValues = unknown;
 
-/** A query: the text, or an object with the text and the values */
-type TQuery = string | { text: string; values?: unknown[] };
+/**
+ * A query: the text, or an object with the text and the values.
+ * With a name, the query is a prepared statement: on each connection it is prepared (and so
+ * planned) once, and executed with the values after that. Use it for a query that runs often
+ * and takes long to plan. One name stands for one text: when the text of a name changes, the
+ * statement is prepared again.
+ */
+type TQuery = string | { text: string; values?: unknown[]; name?: string };
 
 type TQueryResult = {
   rows: any[];
@@ -247,11 +257,14 @@ function valuesToArray(values: TQueryValues): unknown[] {
   return [values];
 }
 
-function normalizeQuery(query: TQuery, values: TQueryValues): { text: string; params: unknown[] } {
+function normalizeQuery(
+  query: TQuery,
+  values: TQueryValues,
+): { text: string; params: unknown[]; name?: string } {
   if (typeof query === "string") {
     return { text: query, params: valuesToArray(values) };
   }
-  return { text: query.text, params: query.values ?? valuesToArray(values) };
+  return { text: query.text, params: query.values ?? valuesToArray(values), name: query.name };
 }
 
 /** A literal for the debug log of a query */
@@ -264,6 +277,38 @@ function literalForLog(value: unknown): string {
     return `'\\x${Buffer.from(prepared).toString("hex")}'`;
   }
   return `'${prepared.replace(/'/g, "''")}'`;
+}
+
+/**
+ * A parameter as an SQL literal (to EXECUTE a prepared statement). Like a parameter, it has no
+ * type: the server converts it to the type it inferred for the parameter when it prepared it.
+ * An escape string (E'...'), so the result does not depend on standard_conforming_strings.
+ */
+function sqlLiteral(value: unknown): string {
+  const prepared = prepareValue(value);
+  if (prepared === null) {
+    return "NULL";
+  }
+  const text =
+    prepared instanceof Uint8Array ? `\\x${Buffer.from(prepared).toString("hex")}` : prepared;
+  if (text.includes("\0")) {
+    // PostgreSQL text can not hold a NUL character (as a parameter it fails as well)
+    throw new Error("A value of a prepared statement can not contain a NUL character");
+  }
+  return `E'${text.replace(/\\/g, "\\\\").replace(/'/g, "''")}'`;
+}
+
+/**
+ * The name of a prepared statement as an identifier. PostgreSQL cuts an identifier off after
+ * 63 bytes, so that two long names would become the same: a longer name is replaced by a
+ * hash of it (with the start of the name, to recognise it in pg_prepared_statements).
+ */
+function statementIdentifier(name: string): string {
+  const identifier =
+    Buffer.byteLength(name) <= 63
+      ? name
+      : `${name.slice(0, 20).replace(/[^\x20-\x7e]/g, "_")}_${createHash("sha256").update(name).digest("hex").slice(0, 40)}`;
+  return `"${identifier.replace(/"/g, '""')}"`;
 }
 
 /**
@@ -325,23 +370,32 @@ async function runQuery(client: SQL, text: string, params: unknown[]): Promise<T
 /** Something that runs queries: the pool, or one connection */
 type TRunner = (text: string, params: unknown[]) => Promise<TQueryResult>;
 
-/** Takes a connection of the pool: resolves with the connection and its runner */
-type TAcquire = () => Promise<{ runner: TRunner; release: () => Promise<void> }>;
+/** Runs a named query (a prepared statement) */
+type TNamedRunner = (name: string, text: string, params: unknown[]) => Promise<TQueryResult>;
+
+/** Takes a connection of the pool: resolves with the connection and its runners */
+type TAcquire = () => Promise<{
+  runner: TRunner;
+  namedRunner: TNamedRunner;
+  release: () => Promise<void>;
+}>;
 
 /**
  * The query methods on top of a runner.
  * @param runner runs one query
+ * @param namedRunner runs one named query (a prepared statement)
  * @param acquire takes a connection of the pool for task and tx (undefined on a connection)
  * @param depth undefined outside a transaction, else the number of nested transactions
  */
 function createDb(
   runner: TRunner,
+  namedRunner: TNamedRunner,
   acquire: TAcquire | undefined,
   depth: number | undefined,
 ): TSriDb {
   const result = (query: TQuery, values?: TQueryValues) => {
-    const { text, params } = normalizeQuery(query, values);
-    return runner(text, params);
+    const { text, params, name } = normalizeQuery(query, values);
+    return name === undefined ? runner(text, params) : namedRunner(name, text, params);
   };
   const rows = async (query: TQuery, values?: TQueryValues): Promise<any[]> =>
     (await result(query, values)).rows;
@@ -352,7 +406,7 @@ function createDb(
   const begin: TSriDb["begin"] = async (mode?: string) => {
     if (acquire) {
       // the pool: take a connection and start a transaction on it
-      const { runner: connRunner, release } = await acquire();
+      const { runner: connRunner, namedRunner: connNamedRunner, release } = await acquire();
       try {
         await connRunner(mode ? `BEGIN ${mode}` : "BEGIN", []);
       } catch (err) {
@@ -361,7 +415,7 @@ function createDb(
       }
       let ended = false;
       return {
-        tx: createDb(connRunner, undefined, 1),
+        tx: createDb(connRunner, connNamedRunner, undefined, 1),
         commit: async () => {
           if (ended) return;
           ended = true;
@@ -387,7 +441,7 @@ function createDb(
       await runner(mode ? `BEGIN ${mode}` : "BEGIN", []);
       let ended = false;
       return {
-        tx: createDb(runner, undefined, 1),
+        tx: createDb(runner, namedRunner, undefined, 1),
         commit: async () => {
           if (ended) return;
           ended = true;
@@ -411,7 +465,7 @@ function createDb(
     await runner(`SAVEPOINT ${savepoint}`, []);
     let ended = false;
     return {
-      tx: createDb(runner, undefined, depth + 1),
+      tx: createDb(runner, namedRunner, undefined, depth + 1),
       commit: async () => {
         if (ended) return;
         ended = true;
@@ -494,8 +548,8 @@ function createDb(
       if (!acquire) {
         return { t: db, release: async () => undefined };
       }
-      const { runner: connRunner, release } = await acquire();
-      return { t: createDb(connRunner, undefined, undefined), release };
+      const { runner: connRunner, namedRunner: connNamedRunner, release } = await acquire();
+      return { t: createDb(connRunner, connNamedRunner, undefined, undefined), release };
     },
   };
   return db;
@@ -511,6 +565,86 @@ function connectionRunner(reserved: ReservedSQL): TRunner {
     const run = queue.then(() => runQuery(reserved, text, params));
     queue = run.catch(ignoreError);
     return run;
+  };
+}
+
+/** The prepared statements of one database connection: name -> text (once prepared) */
+type TPreparedStatements = Map<string, { text: string; prepared: Promise<void> }>;
+
+/**
+ * The prepared statements of the connections of a pool. Bun.sql does not say which connection
+ * a reservation gets, so a connection is known by its backend pid and the time it started
+ * (a pid can be reused by a later connection).
+ */
+type TPreparedStatementsByConnection = Map<string, TPreparedStatements>;
+
+/**
+ * The named runner of a reserved connection.
+ *
+ * A named query runs as a prepared statement: PREPARE once per connection (with the types of the
+ * parameters inferred by the server, as for a query with parameters), then EXECUTE with the
+ * values as literals. Both run as simple queries, so the result comes as text and is parsed with
+ * pg-types, exactly like the result of any other query. (Bun.sql's own prepared statements
+ * would send some types in binary, and its prepare option holds for the whole pool.)
+ *
+ * The first named query on a reservation asks the server which connection it is.
+ */
+function connectionNamedRunner(
+  runner: TRunner,
+  byConnection: TPreparedStatementsByConnection,
+  maxConnections: number,
+): TNamedRunner {
+  let statementsOfConnection: Promise<TPreparedStatements> | undefined;
+  const getStatements = () => {
+    statementsOfConnection ??= runner(
+      `SELECT pg_backend_pid() || '/' || backend_start AS connection
+       FROM pg_stat_activity WHERE pid = pg_backend_pid()`,
+      [],
+    ).then(({ rows }) => {
+      const key: string = rows[0].connection;
+      let statements = byConnection.get(key);
+      if (statements === undefined) {
+        statements = new Map();
+        byConnection.set(key, statements);
+        // forget the oldest connections, which are probably closed by now
+        while (byConnection.size > 4 * maxConnections) {
+          byConnection.delete(byConnection.keys().next().value as string);
+        }
+      }
+      return statements;
+    });
+    // a failed lookup is asked again by the next named query
+    statementsOfConnection.catch(() => {
+      statementsOfConnection = undefined;
+    });
+    return statementsOfConnection;
+  };
+
+  return async (name, text, params) => {
+    const statements = await getStatements();
+    const identifier = statementIdentifier(name);
+    let statement = statements.get(name);
+    if (statement === undefined || statement.text !== text) {
+      const redefine = statement !== undefined;
+      const prepared = (async () => {
+        if (redefine) {
+          await runner(`DEALLOCATE ${identifier}`, []);
+        }
+        await runner(`PREPARE ${identifier} AS ${text}`, []);
+      })();
+      statement = { text, prepared };
+      statements.set(name, statement);
+      // when it fails, the next run prepares it again
+      const current = statement;
+      prepared.catch(() => {
+        if (statements.get(name) === current) {
+          statements.delete(name);
+        }
+      });
+    }
+    await statement.prepared;
+    const args = params.length === 0 ? "" : `(${params.map(sqlLiteral).join(", ")})`;
+    return runner(`EXECUTE ${identifier}${args}`, []);
   };
 }
 
@@ -559,6 +693,7 @@ function createDatabase(cn: TDatabaseConnectionParameters): TSriDatabase {
       : new SQL(options as any);
 
   let reservedCount = 0;
+  const preparedStatements: TPreparedStatementsByConnection = new Map();
 
   const acquire: TAcquire = async () => {
     const reserved = await sql.reserve({ signal: AbortSignal.timeout(connectionTimeoutMillis) });
@@ -572,6 +707,7 @@ function createDatabase(cn: TDatabaseConnectionParameters): TSriDatabase {
       }
     };
     const runner = connectionRunner(reserved);
+    const namedRunner = connectionNamedRunner(runner, preparedStatements, max);
     if (cn.connectionInitSql !== undefined) {
       // run connectionInitSql once on each connection: a setting marks the connection as done
       try {
@@ -588,7 +724,7 @@ function createDatabase(cn: TDatabaseConnectionParameters): TSriDatabase {
         throw err;
       }
     }
-    return { runner, release };
+    return { runner, namedRunner, release };
   };
 
   // without connectionInitSql a query on the pool can use any free connection
@@ -604,8 +740,18 @@ function createDatabase(cn: TDatabaseConnectionParameters): TSriDatabase {
           }
         };
 
+  // a named query needs to know its connection: it runs on a reserved one
+  const poolNamedRunner: TNamedRunner = async (name, text, params) => {
+    const { namedRunner, release } = await acquire();
+    try {
+      return await namedRunner(name, text, params);
+    } finally {
+      await release();
+    }
+  };
+
   return {
-    ...createDb(poolRunner, acquire, undefined),
+    ...createDb(poolRunner, poolNamedRunner, acquire, undefined),
     stats: () => ({ max, reserved: reservedCount }),
     close: () => sql.close(),
     listen: async (channel, onNotification, onListen) => {

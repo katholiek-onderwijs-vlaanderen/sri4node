@@ -255,9 +255,15 @@ Things that are different from pg-promise:
 
 - The query is not formatted by the library: the formatting filters of pg-promise (`$1:csv`, `$1:name`, `$1:raw`, `$1:json`, `^`, ...) and named parameters (`${name}`, an object as values) are not supported. Use `= ANY($1)` with an array instead of `IN ($1:csv)`, and build identifiers in the query text yourself.
 - A parameter that the server can not type from its context is text: `SELECT $1` returns a string and a `VALUES` list of numbers needs a cast (`$1::numeric`).
-- There are no `pgp.helpers`, `PreparedStatement` or `ParameterizedQuery`; `databaseLibraryInitOptions` is gone.
+- There are no `pgp.helpers`, `PreparedStatement` or `ParameterizedQuery`; `databaseLibraryInitOptions` is gone. A query object with a name replaces `PreparedStatement` (see below).
 - Errors of PostgreSQL have the SQLSTATE in `code` (e.g. `'23505'`), as before, and also `constraint`, `detail`, `table`, ... A query that returns an unexpected number of rows (`one`, `none`, ...) throws a `sri4node.QueryResultError`.
 - To register a type parser, use the second argument of the [startUp](#startup) hook (pg-types): `dbTypes.setTypeParser(oid, parser)`.
+
+Prepared statements: a query object with a name, `{ name, text, values }`, runs as a prepared statement (as a `PreparedStatement` of pg-promise did). On each connection it is prepared once (`PREPARE`: the server parses and plans it), and after that it is executed with the values (`EXECUTE`). Use it for a query that runs often and takes long to plan, compared to how long it takes to run: the planning time of a complex query can be many times its execution time.
+
+- The text must be one statement. One name stands for one text: when the text of a name changes, the statement is prepared again (with the new text) on each connection.
+- The types of the parameters are inferred by the server from the query, as for a query without a name, and the result is the same as for that query.
+- The first named query on a connection of a request asks the server which connection it is (prepared statements belong to a connection), so the name only pays off for a query that runs more than once per connection.
 
 LISTEN / NOTIFY:
 
