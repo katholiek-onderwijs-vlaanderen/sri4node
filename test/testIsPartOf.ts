@@ -105,6 +105,21 @@ export default function (httpClient: THttpClient) {
       assert.equal(response.body[0], "/countries");
     });
 
+    it("lists - match, with the lower case route /ispartof", async () => {
+      const response = await httpClient.post({
+        path: "/countries/ispartof",
+        body: {
+          a: { href: "/countries?nameRegEx=^be.*$" },
+          b: { hrefs: ["/countries"] },
+        },
+        auth: "kevin",
+      });
+
+      assert.equal(response.status, 200);
+      assert.equal(response.body.length, 1);
+      assert.equal(response.body[0], "/countries");
+    });
+
     it("lists - no match", async () => {
       const response = await httpClient.post({
         path: "/countries/isPartOf",

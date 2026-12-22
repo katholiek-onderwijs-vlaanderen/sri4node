@@ -1387,6 +1387,18 @@ async function configure(
             readOnly: true,
             isBatch: false,
           },
+          // the same in lower case: express matched routes case-insensitively, and clients
+          // (e.g. the security api) call /ispartof
+          {
+            route: `${mapping.type}/ispartof`,
+            verb: "POST",
+            func: listResource.isPartOf,
+            config: resolvedSriConfig,
+            mapping,
+            streaming: false,
+            readOnly: true,
+            isBatch: false,
+          },
         ];
 
         const batchRoutes: Array<TBatchHandlerRecord> = [

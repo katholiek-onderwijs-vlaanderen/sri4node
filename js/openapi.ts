@@ -612,6 +612,9 @@ function generateOpenApiDocument(input: TOpenApiInput): TJsonObject {
         responses: { "200": { description: "Deleted" }, ...ERROR_RESPONSES },
       });
     } else if (func === listResource.isPartOf) {
+      if (route.endsWith("/ispartof")) {
+        return; // the lower case alias of /isPartOf is not documented
+      }
       addOperation(route, verb, {
         tags: tagsOf,
         summary: summary("Which of the lists in b are part of list a"),
