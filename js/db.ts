@@ -19,6 +19,7 @@
 import { SQL, type ReservedSQL } from "bun";
 import pgTypes from "pg-types";
 import { createHash } from "crypto";
+import { AsyncLocalStorage } from "async_hooks";
 
 /** pg-types with the OID as a number (its types only accept the built-in OIDs) */
 const textTypes = pgTypes as unknown as {
@@ -346,11 +347,37 @@ function parseRawResult(raw: TRawResult): TQueryResult {
 }
 
 /**
+ * Called with every query that is sent to the server (also BEGIN/COMMIT, PREPARE and EXECUTE),
+ * before it is sent. sri4node sets it to log on debug channel "sql" (see common.ts).
+ */
+type TQueryLogger = (text: string, params: unknown[]) => void;
+let queryLogger: TQueryLogger | undefined;
+const queryLogSuppressed = new AsyncLocalStorage<boolean>();
+
+/**
+ * Sets (or with undefined: removes) the function that logs every query.
+ * @returns the previous one (to put it back)
+ */
+function setQueryLogger(logger: TQueryLogger | undefined): TQueryLogger | undefined {
+  const previous = queryLogger;
+  queryLogger = logger;
+  return previous;
+}
+
+/** Runs fn without logging its queries (for example the frequent health checks). */
+function withoutQueryLog<T>(fn: () => Promise<T>): Promise<T> {
+  return queryLogSuppressed.run(true, fn);
+}
+
+/**
  * Runs a query on a Bun.sql client (the pool or a reserved connection).
  * A query without parameters runs as a simple query, so it can hold several statements:
  * the result is the one of the last statement (as in pg-promise).
  */
 async function runQuery(client: SQL, text: string, params: unknown[]): Promise<TQueryResult> {
+  if (queryLogger !== undefined && queryLogSuppressed.getStore() !== true) {
+    queryLogger(text, params);
+  }
   try {
     const raw =
       params.length === 0
@@ -810,6 +837,8 @@ export {
   registerSri4nodeTypeParsers,
   formatQuery,
   prepareValue,
+  setQueryLogger,
+  withoutQueryLog,
   pgTypes,
   textTypes,
 };

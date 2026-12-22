@@ -10,7 +10,14 @@ import * as util from "util";
 
 import Ajv from "ajv";
 import addFormats from "ajv-formats";
-import { createDatabase, pgTypes, QueryResultError, textTypes, type TSriDb } from "./js/db";
+import {
+  createDatabase,
+  pgTypes,
+  QueryResultError,
+  textTypes,
+  withoutQueryLog,
+  type TSriDb,
+} from "./js/db";
 import type { TColumn } from "./js/sqlHelpers";
 
 // External dependencies.
@@ -1239,10 +1246,10 @@ async function configure(
       "/health/ready",
       healthCheckHandler(async (healthCheckLogging) => {
         const testQuery = "SELECT 1";
-        if (healthCheckLogging) {
-          debug("sql", testQuery);
-        }
-        await dbR.query(testQuery);
+        // the db logs every query on channel "sql": health checks only with healthCheckLogging
+        await (healthCheckLogging
+          ? dbR.query(testQuery)
+          : withoutQueryLog(() => dbR.query(testQuery)));
 
         // TODO: check also:
         //   1> sri4node plugins

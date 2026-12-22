@@ -1,5 +1,12 @@
 import { assert } from "chai";
-import { createDatabase, type TSriDatabase, type TSriDb } from "../js/db";
+import {
+  createDatabase,
+  formatQuery,
+  setQueryLogger,
+  withoutQueryLog,
+  type TSriDatabase,
+  type TSriDb,
+} from "../js/db";
 import { getConfiguration } from "./context";
 
 /** The prepared statements of the connection the query runs on */
@@ -168,6 +175,52 @@ export default function () {
       } catch (err) {
         assert.equal((err as { query?: string }).query, q.text);
       }
+    });
+  });
+
+  describe("Query logging", () => {
+    let db: TSriDatabase;
+    let logged: string[];
+    let sri4nodeLogger: ReturnType<typeof setQueryLogger>;
+
+    before(() => {
+      db = createDatabase({ ...getConfiguration().databaseConnectionParameters, max: 1 });
+    });
+
+    beforeEach(() => {
+      logged = [];
+      sri4nodeLogger = setQueryLogger((text, params) => logged.push(formatQuery(text, params)));
+    });
+
+    afterEach(() => {
+      setQueryLogger(sri4nodeLogger);
+    });
+
+    after(async () => {
+      await db.close();
+    });
+
+    it("sri4node logs the queries of the db (on channel sql)", () => {
+      assert.isFunction(sri4nodeLogger);
+    });
+
+    it("logs every query with its parameters, also transactions and prepared statements", async () => {
+      await db.tx(async (tx) => {
+        await tx.any("SELECT $1::int AS i, $2::text AS t", [7, "it's"]);
+        await tx.any({ name: "sri4node_test_log", text: "SELECT $1::int AS i", values: [8] });
+      });
+      assert.include(logged, "BEGIN");
+      assert.include(logged, "SELECT '7'::int AS i, 'it''s'::text AS t");
+      assert.include(logged, 'PREPARE "sri4node_test_log" AS SELECT $1::int AS i');
+      assert.include(logged, "EXECUTE \"sri4node_test_log\"(E'8')");
+      assert.include(logged, "COMMIT");
+      assert.isBelow(logged.indexOf("BEGIN"), logged.indexOf("COMMIT"));
+    });
+
+    it("does not log the queries run by withoutQueryLog", async () => {
+      await withoutQueryLog(() => db.any("SELECT 1 AS not_logged"));
+      await db.any("SELECT 2 AS logged");
+      assert.deepEqual(logged, ["SELECT 2 AS logged"]);
     });
   });
 }

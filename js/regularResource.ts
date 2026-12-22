@@ -27,7 +27,7 @@ import { applyHooks } from "./hooks";
 import * as expand from "./expand";
 // import { expand } from './expand';
 import { PhaseSyncer } from "./phaseSyncedSettle";
-import { formatQuery, type TSriDb } from "./db";
+import type { TSriDb } from "./db";
 import { buildInsert, buildUpdate } from "./sqlHelpers";
 
 const ajv = new Ajv({ coerceTypes: true }); // options can be passed, e.g. {allErrors: true}
@@ -480,8 +480,7 @@ async function beforePhaseInsertUpdateDelete(sriRequestMap, _jobMap, _pendingJob
 
   const runAll = async (statements: Array<{ text: string; values: unknown[] }>) => {
     for (const { text, values } of statements) {
-      debug("sql", () => formatQuery(text, values));
-      await sriRequest.dbT?.none(text, values);
+      await sriRequest.dbT?.none(text, values); // logged on channel "sql" by the db
     }
   };
 

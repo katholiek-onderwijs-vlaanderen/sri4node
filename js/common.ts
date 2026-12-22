@@ -37,6 +37,7 @@ import {
   createDatabase,
   formatQuery,
   registerSri4nodeTypeParsers,
+  setQueryLogger,
   TSriDatabase,
   TSriDb,
 } from "./db";
@@ -322,6 +323,14 @@ const debugAnyChannelAllowed: TDebugLogFunction = (channel, output) => {
 const debug: TDebugLogFunction = (channel, output) => {
   debugAnyChannelAllowed(channel, output);
 };
+
+// every query sent by the db (also those of plugins and of the application) on channel "sql";
+// not before sri4node is configured: a db can be used without sri4node (for example in a worker)
+setQueryLogger((text, params) => {
+  if (global.sri4node_configuration !== undefined && isLogChannelEnabled("sql")) {
+    debug("sql", () => formatQuery(text, params));
+  }
+});
 
 const error: TErrorLogFunction = function (output: unknown) {
   const reqId = getReqId();
@@ -763,10 +772,8 @@ async function pgExec(db: TSriDb, query, sriRequest?: TSriRequest) {
 async function pgResult(db: TSriDb, query, sriRequest?: TSriRequest) {
   const { sql, values } = query.toParameterizedSql();
 
-  debug("sql", () => formatQuery(sql, values));
-
   const hrstart = process.hrtime();
-  const result = await db.result(sql, values);
+  const result = await db.result(sql, values); // logged on channel "sql" by the db
   const hrElapsed = process.hrtime(hrstart);
   if (sriRequest) {
     setServerTimingHdr(sriRequest, "db", hrtimeToMilliseconds(hrElapsed));
