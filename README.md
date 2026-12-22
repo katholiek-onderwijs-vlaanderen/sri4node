@@ -330,6 +330,14 @@ openApi: {
   // 'all': every operator (?nameContains=, ?modifiedAfter=, ...), which makes the document a lot bigger
   // 'none': no filters of the default filter
   defaultFilters: "basic",
+  // how a client authenticates (sri4node does not authenticate itself: describe what your plugins accept)
+  securitySchemes: {
+    bearerAuth: { type: "http", scheme: "bearer", description: "A token of the oauth server" },
+    sessionCookie: { type: "apiKey", in: "cookie", name: "my-api.sid" },
+  },
+  // one of them suffices for every operation (add {} to make authentication optional);
+  // the health checks are always public, a custom route can override it with openApi.security
+  security: [{ bearerAuth: [] }, { sessionCookie: [] }],
 }
 ```
 
@@ -353,6 +361,7 @@ Resources and custom routes can describe themselves with an optional `openApi` p
         requestBody: { type: "object", properties: { ... } }, // JSON schema
         responseBody: { type: "string" }, // JSON schema
         responseContentType: "text/plain", // when the response is not JSON
+        security: [], // e.g. a public route (default: sriConfig.openApi.security)
       },
     },
   ],

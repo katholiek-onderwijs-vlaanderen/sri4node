@@ -408,6 +408,8 @@ export type TOpenApiOperationDocs = {
   responseBody?: JSONSchema4;
   /** the content type of a successful response, when it is not JSON (e.g. 'text/csv') */
   responseContentType?: string;
+  /** overrides sriConfig.openApi.security for this route, e.g. [] for a public route */
+  security?: Array<Record<string, string[]>>;
 };
 
 /**
@@ -432,7 +434,27 @@ export type TOpenApiConfig = {
    * 'none': no filters of the default filter.
    */
   defaultFilters?: "basic" | "all" | "none";
+  /**
+   * How a client authenticates (components.securitySchemes), e.g.
+   * { bearerAuth: { type: 'http', scheme: 'bearer' } }. sri4node itself does not authenticate:
+   * describe what the plugins (e.g. an oauth plugin) accept.
+   */
+  securitySchemes?: Record<string, TOpenApiSecurityScheme>;
+  /**
+   * Which of the securitySchemes apply to every operation (the top-level 'security'): one of the
+   * entries suffices, e.g. [{ bearerAuth: [] }, { sessionCookie: [] }]. Add {} to make
+   * authentication optional. The health checks are always documented as public.
+   */
+  security?: Array<Record<string, string[]>>;
 };
+
+/** A security scheme of OpenAPI 3.1 (https://spec.openapis.org/oas/v3.1.0#security-scheme-object) */
+export type TOpenApiSecurityScheme =
+  | { type: "http"; scheme: string; bearerFormat?: string; description?: string }
+  | { type: "apiKey"; name: string; in: "query" | "header" | "cookie"; description?: string }
+  | { type: "oauth2"; flows: Record<string, unknown>; description?: string }
+  | { type: "openIdConnect"; openIdConnectUrl: string; description?: string }
+  | { type: "mutualTLS"; description?: string };
 
 /**
  * 'like' scenario (cfr README: https://github.com/katholiek-onderwijs-vlaanderen/sri4node#custom-routes)

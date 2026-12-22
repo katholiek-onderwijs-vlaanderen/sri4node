@@ -517,6 +517,7 @@ function generateOpenApiDocument(input: TOpenApiInput): TJsonObject {
       tags: [name],
       summary: docs?.summary ?? `Custom route ${record.route}`,
       ...(docs?.description ? { description: docs.description } : {}),
+      ...(docs?.security ? { security: docs.security } : {}),
       parameters: [
         ...pathParameters(record.route, record.mapping),
         ...Object.entries(docs?.queryParameters ?? {}).map(([parameterName, parameterDocs]) =>
@@ -655,6 +656,7 @@ function generateOpenApiDocument(input: TOpenApiInput): TJsonObject {
     addOperation(path, "GET", {
       tags: ["sri4node"],
       summary: path === "/health/live" ? "Liveness check" : "Readiness check (database)",
+      security: [],
       responses: {
         "200": { description: "OK", content: jsonContent({ type: "object" }) },
         "503": { description: "Not ready", content: jsonContent({ type: "object" }) },
@@ -671,9 +673,13 @@ function generateOpenApiDocument(input: TOpenApiInput): TJsonObject {
       ...(options.description ? { description: options.description } : {}),
     },
     ...(options.servers ? { servers: options.servers } : {}),
+    ...(options.security ? { security: options.security } : {}),
     tags,
     paths,
-    components: { schemas },
+    components: {
+      schemas,
+      ...(options.securitySchemes ? { securitySchemes: options.securitySchemes } : {}),
+    },
   };
 }
 

@@ -123,6 +123,56 @@ export default function (httpClient: THttpClient) {
       assert.notInclude(names("none"), "name");
     });
 
+    it("should document how a client authenticates", () => {
+      const schema = { type: "object", properties: { key: { type: "string" } } };
+      const mapping: any = { type: "/things", schema };
+      const customRoute: any = {
+        routePostfix: "/public",
+        httpMethods: ["GET"],
+        openApi: { summary: "public", security: [] },
+      };
+      const record = (route: string, extra: any) => ({
+        route,
+        verb: "GET" as const,
+        config: {} as any,
+        mapping,
+        streaming: false,
+        readOnly: true,
+        isBatch: false,
+        ...extra,
+      });
+      const generated: any = generateOpenApiDocument({
+        resources: [mapping],
+        informationSchema: { "/things": {} },
+        routes: [
+          record("/things", { func: getListResource }),
+          record("/things/public", { customRoute }),
+        ],
+        schemaWithMeta: () => schema,
+        options: {
+          securitySchemes: { bearerAuth: { type: "http", scheme: "bearer" } },
+          security: [{ bearerAuth: [] }],
+        },
+      });
+      assert.deepEqual(generated.components.securitySchemes, {
+        bearerAuth: { type: "http", scheme: "bearer" },
+      });
+      assert.deepEqual(generated.security, [{ bearerAuth: [] }]);
+      assert.isUndefined(generated.paths["/things"].get.security, "the top-level one applies");
+      assert.deepEqual(generated.paths["/things/public"].get.security, []);
+      assert.deepEqual(generated.paths["/health/live"].get.security, []);
+      // without securitySchemes, nothing about security
+      const without: any = generateOpenApiDocument({
+        resources: [mapping],
+        informationSchema: { "/things": {} },
+        routes: [record("/things", { func: getListResource })],
+        schemaWithMeta: () => schema,
+        options: {},
+      });
+      assert.isUndefined(without.security);
+      assert.isUndefined(without.components.securitySchemes);
+    });
+
     it("should convert draft-04 schemas", () => {
       const components = {};
       const converted = convertSchema(
