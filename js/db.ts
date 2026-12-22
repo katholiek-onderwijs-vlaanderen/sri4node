@@ -71,13 +71,39 @@ interface TSriDb {
   }>;
   /** Takes a connection of the pool until release is called */
   connect(): Promise<{ t: TSriDb; release: () => Promise<void> }>;
+  /**
+   * Sends a NOTIFY (with pg_notify, so the channel can be any string).
+   * In a transaction it is only delivered when the transaction commits.
+   */
+  notify(channel: string, payload?: string): Promise<void>;
 }
+
+/** A LISTEN registration of {@link TSriDatabase.listen} */
+type TListenSubscription = {
+  readonly channel: string;
+  /** Stops listening; resolves once the channel is no longer subscribed */
+  unlisten(): Promise<void>;
+};
 
 /** The database of the pool, which can also report on the pool and close it */
 interface TSriDatabase extends TSriDb {
   /** max: the size of the pool, reserved: the connections in use */
   stats(): { max: number; reserved: number };
   close(): Promise<void>;
+  /**
+   * LISTENs on a channel. Resolves once the server has acknowledged the LISTEN.
+   * All registrations share one dedicated connection (outside of the pool). When that connection
+   * drops, it is reconnected (with exponential backoff) and every channel is subscribed again:
+   * onListen is called every time the LISTEN is acknowledged, so after a reconnect it can catch up
+   * on what was missed while the connection was down.
+   * An error thrown (or a promise rejected) by onNotification or onListen is logged, it does not
+   * stop the listening.
+   */
+  listen(
+    channel: string,
+    onNotification: (payload: string) => void | Promise<void>,
+    onListen?: () => void | Promise<void>,
+  ): Promise<TListenSubscription>;
 }
 
 /**
@@ -461,6 +487,9 @@ function createDb(
       }
     },
     begin,
+    async notify(channel, payload) {
+      await result("SELECT pg_notify($1, $2)", [channel, payload ?? ""]);
+    },
     async connect() {
       if (!acquire) {
         return { t: db, release: async () => undefined };
@@ -579,6 +608,24 @@ function createDatabase(cn: TDatabaseConnectionParameters): TSriDatabase {
     ...createDb(poolRunner, acquire, undefined),
     stats: () => ({ max, reserved: reservedCount }),
     close: () => sql.close(),
+    listen: async (channel, onNotification, onListen) => {
+      // Bun reports an error thrown by these callbacks as an uncaught exception
+      const guard =
+        (what: string, cb: (...args: any[]) => void | Promise<void>) =>
+        (...args: any[]) => {
+          Promise.resolve()
+            .then(() => cb(...args))
+            .catch((err) => {
+              console.error(`[sri4node] ${what} of LISTEN ${channel} failed:`, err);
+            });
+        };
+      const subscription = await sql.listen(
+        channel,
+        guard("onNotification", onNotification),
+        onListen ? guard("onListen", onListen) : undefined,
+      );
+      return { channel, unlisten: () => subscription.unlisten() };
+    },
   };
 }
 
@@ -608,6 +655,7 @@ function registerSri4nodeTypeParsers() {
 export {
   TSriDb,
   TSriDatabase,
+  TListenSubscription,
   TDatabaseConnectionParameters,
   TQuery,
   TQueryResult,

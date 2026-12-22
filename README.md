@@ -259,6 +259,11 @@ Things that are different from pg-promise:
 - Errors of PostgreSQL have the SQLSTATE in `code` (e.g. `'23505'`), as before, and also `constraint`, `detail`, `table`, ... A query that returns an unexpected number of rows (`one`, `none`, ...) throws a `sri4node.QueryResultError`.
 - To register a type parser, use the second argument of the [startUp](#startup) hook (pg-types): `dbTypes.setTypeParser(oid, parser)`.
 
+LISTEN / NOTIFY:
+
+- `db.notify(channel, payload)` (on the pool, a task or a transaction) sends a NOTIFY with `pg_notify`. In a transaction it is only delivered when the transaction commits.
+- `db.listen(channel, onNotification, onListen)` (on the pool, e.g. the `db` a plugin gets in `install`) LISTENs on a channel and resolves with `{ channel, unlisten() }` once the server acknowledged the LISTEN. All registrations share one dedicated connection outside of the pool. When it drops, it is reconnected (with exponential backoff) and every channel is subscribed again; `onListen` is called every time the LISTEN is acknowledged, so after a reconnect it can catch up on the notifications that were lost. An error of `onNotification` or `onListen` is logged and does not stop the listening.
+
 `sri4node.createDatabase(databaseConnectionParameters)` creates a separate pool (close it with `close()`).
 
 <a id="zod"></a>

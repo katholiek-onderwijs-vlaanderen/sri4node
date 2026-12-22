@@ -1992,6 +1992,7 @@ export type {
 export type {
   TSriDb,
   TSriDatabase,
+  TListenSubscription,
   TDatabaseConnectionParameters,
   TQuery,
   TQueryResult,
